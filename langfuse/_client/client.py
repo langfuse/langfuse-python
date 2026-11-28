@@ -1440,7 +1440,9 @@ class Langfuse:
 
         # Only activate the parent. The child already records exceptions, and
         # recording them here too would mark the parent as ERROR even when the
-        # caller catches the exception inside the parent.
+        # caller catches the exception inside the parent. Nested @observe
+        # functions already leave the outer span alone in this case, so keep
+        # both APIs the same. Whoever owns the parent decides its status.
         with otel_trace_api.use_span(
             parent_span, record_exception=False, set_status_on_exception=False
         ):

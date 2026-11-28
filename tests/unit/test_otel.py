@@ -172,6 +172,29 @@ def test_handled_child_exception_does_not_mark_parent_as_error(
     assert [event.name for event in spans["parent"].events] == []
 
 
+def test_child_exception_escaping_manual_parent_leaves_parent_status_to_owner(
+    langfuse_memory_client, memory_exporter
+):
+    client = langfuse_memory_client
+    parent = client.start_observation(name="parent")
+    try:
+        with pytest.raises(ValueError):
+            with parent.start_as_current_observation(name="child"):
+                raise ValueError("not handled")
+    finally:
+        parent.end()
+
+    client.flush()
+    spans = {span.name: span for span in memory_exporter.get_finished_spans()}
+
+    assert spans["child"].status.status_code == trace_api.StatusCode.ERROR
+    assert [event.name for event in spans["child"].events] == ["exception"]
+    # A manual parent is not a context manager, so nothing records the
+    # exception on it. Its owner sets the status if they want one.
+    assert spans["parent"].status.status_code == trace_api.StatusCode.UNSET
+    assert [event.name for event in spans["parent"].events] == []
+
+
 def test_child_exception_leaving_parent_block_is_recorded_once_on_parent(
     langfuse_memory_client, memory_exporter
 ):
