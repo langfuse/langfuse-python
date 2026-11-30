@@ -8,13 +8,14 @@ import typing_extensions
 from ...core.pydantic_utilities import UniversalBaseModel
 from ...core.serialization import FieldMetadata
 from .model_price import ModelPrice
+from .model_scope import ModelScope
 from .model_usage_unit import ModelUsageUnit
 from .pricing_tier import PricingTier
 
 
 class Model(UniversalBaseModel):
     """
-    Model definition used for transforming usage into USD cost and/or tokenization.
+    Model definition used for calculating USD cost from usage submitted with observations.
 
     Models can have either simple flat pricing or tiered pricing:
     - Flat pricing: Single price per usage type (legacy, but still supported)
@@ -77,19 +78,28 @@ class Model(UniversalBaseModel):
         typing.Optional[str], FieldMetadata(alias="tokenizerId")
     ] = pydantic.Field(default=None)
     """
-    Optional. Tokenizer to be applied to observations which match to this model. See docs for more details.
+    Legacy tokenizer identifier retained for API compatibility. Ingestion no longer uses it to infer observation usage.
     """
 
     tokenizer_config: typing_extensions.Annotated[
         typing.Any, FieldMetadata(alias="tokenizerConfig")
     ] = pydantic.Field()
     """
-    Optional. Configuration for the selected tokenizer. Needs to be JSON. See docs for more details.
+    Legacy tokenizer configuration retained for API compatibility. Ingestion no longer uses it to infer observation usage.
+    """
+
+    scope: ModelScope = pydantic.Field()
+    """
+    Owner of the model definition. Only `PROJECT` models can be changed through the project models API.
     """
 
     is_langfuse_managed: typing_extensions.Annotated[
         bool, FieldMetadata(alias="isLangfuseManaged")
-    ]
+    ] = pydantic.Field()
+    """
+    Deprecated. Use 'scope' instead. True when the model cannot be changed through the project models API, i.e. `scope` is `ORGANIZATION` or `LANGFUSE`.
+    """
+
     created_at: typing_extensions.Annotated[
         dt.datetime, FieldMetadata(alias="createdAt")
     ] = pydantic.Field()

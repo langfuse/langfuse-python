@@ -8,21 +8,23 @@ from ..core.client_wrapper import AsyncClientWrapper, SyncClientWrapper
 from .raw_client import AsyncRawUnstableClient, RawUnstableClient
 
 if typing.TYPE_CHECKING:
+    from .billable_units.client import AsyncBillableUnitsClient, BillableUnitsClient
     from .dashboard_widgets.client import (
         AsyncDashboardWidgetsClient,
         DashboardWidgetsClient,
     )
     from .dashboards.client import AsyncDashboardsClient, DashboardsClient
-    from .skills.client import AsyncSkillsClient, SkillsClient
+    from .topics.client import AsyncTopicsClient, TopicsClient
 
 
 class UnstableClient:
     def __init__(self, *, client_wrapper: SyncClientWrapper):
         self._raw_client = RawUnstableClient(client_wrapper=client_wrapper)
         self._client_wrapper = client_wrapper
+        self._billable_units: typing.Optional[BillableUnitsClient] = None
         self._dashboard_widgets: typing.Optional[DashboardWidgetsClient] = None
         self._dashboards: typing.Optional[DashboardsClient] = None
-        self._skills: typing.Optional[SkillsClient] = None
+        self._topics: typing.Optional[TopicsClient] = None
 
     @property
     def with_raw_response(self) -> RawUnstableClient:
@@ -34,6 +36,16 @@ class UnstableClient:
         RawUnstableClient
         """
         return self._raw_client
+
+    @property
+    def billable_units(self):
+        if self._billable_units is None:
+            from .billable_units.client import BillableUnitsClient  # noqa: E402
+
+            self._billable_units = BillableUnitsClient(
+                client_wrapper=self._client_wrapper
+            )
+        return self._billable_units
 
     @property
     def dashboard_widgets(self):
@@ -54,21 +66,22 @@ class UnstableClient:
         return self._dashboards
 
     @property
-    def skills(self):
-        if self._skills is None:
-            from .skills.client import SkillsClient  # noqa: E402
+    def topics(self):
+        if self._topics is None:
+            from .topics.client import TopicsClient  # noqa: E402
 
-            self._skills = SkillsClient(client_wrapper=self._client_wrapper)
-        return self._skills
+            self._topics = TopicsClient(client_wrapper=self._client_wrapper)
+        return self._topics
 
 
 class AsyncUnstableClient:
     def __init__(self, *, client_wrapper: AsyncClientWrapper):
         self._raw_client = AsyncRawUnstableClient(client_wrapper=client_wrapper)
         self._client_wrapper = client_wrapper
+        self._billable_units: typing.Optional[AsyncBillableUnitsClient] = None
         self._dashboard_widgets: typing.Optional[AsyncDashboardWidgetsClient] = None
         self._dashboards: typing.Optional[AsyncDashboardsClient] = None
-        self._skills: typing.Optional[AsyncSkillsClient] = None
+        self._topics: typing.Optional[AsyncTopicsClient] = None
 
     @property
     def with_raw_response(self) -> AsyncRawUnstableClient:
@@ -80,6 +93,16 @@ class AsyncUnstableClient:
         AsyncRawUnstableClient
         """
         return self._raw_client
+
+    @property
+    def billable_units(self):
+        if self._billable_units is None:
+            from .billable_units.client import AsyncBillableUnitsClient  # noqa: E402
+
+            self._billable_units = AsyncBillableUnitsClient(
+                client_wrapper=self._client_wrapper
+            )
+        return self._billable_units
 
     @property
     def dashboard_widgets(self):
@@ -102,9 +125,9 @@ class AsyncUnstableClient:
         return self._dashboards
 
     @property
-    def skills(self):
-        if self._skills is None:
-            from .skills.client import AsyncSkillsClient  # noqa: E402
+    def topics(self):
+        if self._topics is None:
+            from .topics.client import AsyncTopicsClient  # noqa: E402
 
-            self._skills = AsyncSkillsClient(client_wrapper=self._client_wrapper)
-        return self._skills
+            self._topics = AsyncTopicsClient(client_wrapper=self._client_wrapper)
+        return self._topics
