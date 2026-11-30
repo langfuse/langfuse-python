@@ -512,6 +512,43 @@ def test_streaming_chat_completion_preserves_tool_calls_after_content():
     assert metadata == {"finish_reason": "tool_calls"}
 
 
+def test_streaming_chat_completion_multiple_text_choices_return_messages():
+    def chunk(index, content, finish_reason=None):
+        return SimpleNamespace(
+            model="gpt-4o-mini",
+            choices=[
+                SimpleNamespace(
+                    index=index,
+                    delta=SimpleNamespace(
+                        role=None,
+                        content=content,
+                        function_call=None,
+                        tool_calls=None,
+                    ),
+                    finish_reason=finish_reason,
+                )
+            ],
+            usage=None,
+        )
+
+    _model, completion, _usage, _metadata, _service_tier = (
+        lf_openai_module._extract_streamed_openai_response(
+            SimpleNamespace(type="chat"),
+            [
+                chunk(1, "B"),
+                chunk(0, "A"),
+                chunk(1, None, "stop"),
+                chunk(0, None, "stop"),
+            ],
+        )
+    )
+
+    assert completion == [
+        {"role": "assistant", "content": "A"},
+        {"role": "assistant", "content": "B"},
+    ]
+
+
 def test_response_api_output_serializes_openai_parsed_response_objects():
     class ParsedOutput(BaseModel):
         name: str

@@ -895,7 +895,7 @@ def _extract_streamed_openai_response(resource: Any, chunks: Any) -> Any:
             if resource.type == "completion":
                 completion += choice.get("text", "")
 
-    def get_response_for_chat(chat_completion: Any) -> Any:
+    def get_response_for_chat(chat_completion: Any, as_message: bool) -> Any:
         content = chat_completion["content"]
 
         if chat_completion["tool_calls"]:
@@ -920,10 +920,13 @@ def _extract_streamed_openai_response(resource: Any, chunks: Any) -> Any:
 
             return response
 
+        if as_message:
+            return {"role": "assistant", "content": content}
+
         return content or None
 
     chat_outputs = [
-        get_response_for_chat(chat_completion)
+        get_response_for_chat(chat_completion, as_message=len(chat_completions) > 1)
         for _, chat_completion in sorted(chat_completions.items())
     ]
     chat_output = chat_outputs[0] if len(chat_outputs) == 1 else chat_outputs or None
