@@ -1,5 +1,6 @@
 """Unit tests for batch evaluation on the v2 observations API."""
 
+import asyncio
 import inspect
 import json
 from datetime import datetime, timedelta, timezone
@@ -111,6 +112,16 @@ async def run(runner: BatchEvaluationRunner, **kwargs: Any):
     kwargs.setdefault("mapper", mapper)
     kwargs.setdefault("evaluators", [length_evaluator])
     return await runner.run_async(**kwargs)
+
+
+@pytest.mark.asyncio
+async def test_zero_concurrency_raises_before_fetching():
+    runner, api, _ = make_runner([make_observation(1)])
+
+    with pytest.raises(ValueError, match="max_concurrency must be at least 1"):
+        await asyncio.wait_for(run(runner, max_concurrency=0), timeout=1)
+
+    assert not api.calls
 
 
 @pytest.mark.asyncio
