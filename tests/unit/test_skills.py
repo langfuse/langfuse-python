@@ -1,11 +1,10 @@
 import json
+from pathlib import Path
 
 import pytest
 
-from langfuse._client.skills import (
-    discover_skills,
-    serialize_available_skills,
-)
+from langfuse import discover_skills
+from langfuse._client.skills import serialize_available_skills
 
 
 def _install(root, name):
@@ -59,6 +58,22 @@ def test_configured_lock_precedes_cwd_and_resolves_paths_from_lock(
     assert discover_skills(dir="skills") == [{"name": "configured", "version": 2}]
     (root / "langfuse-skills.lock").unlink()
     assert discover_skills(dir="skills") == [{"name": "cwd", "version": 1}]
+
+
+def test_configured_lock_is_used_when_working_directory_is_unavailable(
+    tmp_path, monkeypatch
+):
+    _install(tmp_path, "customer")
+    _write_lock(tmp_path, [{"path": "customer", "name": "configured", "version": 2}])
+
+    def missing_cwd():
+        raise FileNotFoundError("Working directory no longer exists")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "cwd", missing_cwd)
+        skills = discover_skills(dir=str(tmp_path))
+
+    assert skills == [{"name": "configured", "version": 2}]
 
 
 def test_invalid_entries_duplicates_and_long_names_preserve_other_skills(
