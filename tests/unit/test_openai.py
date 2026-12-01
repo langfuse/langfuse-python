@@ -1932,3 +1932,56 @@ def test_without_langfuse_model_no_model_metadata_is_added(
 
     assert "langfuse.observation.metadata.request_model" not in span.attributes
     assert "langfuse.observation.metadata.response_model" not in span.attributes
+
+
+def test_langfuse_model_does_not_overwrite_caller_response_model_metadata(
+    langfuse_memory_client, get_span
+):
+    openai_client = lf_openai.OpenAI(api_key="test")
+    response = _make_chat_response()
+    response.model = "gpt-5.5-2026-01-01"
+
+    with patch.object(openai_client.chat.completions, "_post", return_value=response):
+        openai_client.chat.completions.create(
+            name="unit-openai-langfuse-model-caller-response-model",
+            model="my-azure-deployment",
+            langfuse_model="gpt-5.5",
+            messages=[{"role": "user", "content": "1 + 1 = ?"}],
+            metadata={"response_model": "caller-value"},
+        )
+
+    langfuse_memory_client.flush()
+    span = get_span("unit-openai-langfuse-model-caller-response-model")
+
+    assert (
+        span.attributes["langfuse.observation.metadata.response_model"]
+        == '"caller-value"'
+    )
+
+
+def test_openai_stream_langfuse_model_does_not_overwrite_caller_response_model(
+    langfuse_memory_client, get_span
+):
+    openai_client = lf_openai.OpenAI(api_key="test")
+    raw_stream = DummyOpenAIStream(_make_chat_stream_chunks(), DummySyncResponse())
+
+    with patch.object(openai_client.chat.completions, "_post", return_value=raw_stream):
+        stream = openai_client.chat.completions.create(
+            name="unit-openai-stream-langfuse-model-caller-response-model",
+            model="my-azure-deployment",
+            langfuse_model="gpt-5.5",
+            messages=[{"role": "user", "content": "1 + 1 = ?"}],
+            metadata={"response_model": "caller-value"},
+            stream=True,
+        )
+        list(stream)
+        stream.close()
+
+    langfuse_memory_client.flush()
+    span = get_span("unit-openai-stream-langfuse-model-caller-response-model")
+
+    assert (
+        span.attributes["langfuse.observation.metadata.response_model"]
+        == '"caller-value"'
+    )
+    assert span.attributes["langfuse.observation.metadata.finish_reason"] == '"stop"'
