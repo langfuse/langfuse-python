@@ -20,6 +20,9 @@ raw streaming calls which are passed through untraced. Set the environment varia
 e.g. when another instrumented library (such as LiteLLM) calls the OpenAI SDK internally
 through the raw-response API and would otherwise produce duplicate observations.
 
+Pass `langfuse_model` to record a different model name than the request `model`,
+e.g. the model behind an Azure OpenAI deployment. It is not sent to the provider.
+
 See docs for more details: https://langfuse.com/docs/integrations/openai
 """
 
@@ -298,6 +301,9 @@ class OpenAiArgsExtractor:
         langfuse_prompt: Optional[
             Any
         ] = None,  # we cannot use prompt because it's an argument of the old OpenAI completions API
+        langfuse_model: Optional[
+            str
+        ] = None,  # we cannot use model because it is the provider model or Azure deployment
         langfuse_public_key: Optional[str] = None,
         trace_id: Optional[str] = None,
         parent_observation_id: Optional[str] = None,
@@ -309,6 +315,7 @@ class OpenAiArgsExtractor:
         self.args["name"] = name
         self.args["langfuse_public_key"] = langfuse_public_key
         self.args["langfuse_prompt"] = langfuse_prompt
+        self.args["langfuse_model"] = langfuse_model
         self.args["trace_id"] = trace_id
         self.args["parent_observation_id"] = parent_observation_id
 
@@ -512,6 +519,33 @@ def _parse_reasoning_model_parameters(
     }
 
 
+def _add_model_metadata(metadata: Any, key: str, value: Any) -> Any:
+    """Add a model name replaced by `langfuse_model` to the metadata.
+
+    Keys already set by the caller win, and non-dict metadata is left untouched.
+    """
+    if not isinstance(value, str) or not value:
+        return metadata
+
+    if metadata is None or _is_not_given(metadata):
+        return {key: value}
+
+    if isinstance(metadata, dict):
+        return {key: value, **metadata}
+
+    return metadata
+
+
+def _get_response_model_metadata(
+    model_override: Optional[str], response_model: Any, metadata: Any = None
+) -> Any:
+    """Keep the provider-reported model when `langfuse_model` replaces it."""
+    if model_override is None or response_model == model_override:
+        return metadata
+
+    return _add_model_metadata(metadata, "response_model", response_model)
+
+
 def _get_langfuse_data_from_kwargs(resource: OpenAiDefinition, kwargs: Any) -> Any:
     default_name = (
         "OpenAI-embedding" if resource.type == "embedding" else "OpenAI-generation"
@@ -527,6 +561,10 @@ def _get_langfuse_data_from_kwargs(resource: OpenAiDefinition, kwargs: Any) -> A
     langfuse_public_key = kwargs.get("langfuse_public_key", None)
     if langfuse_public_key is not None and not isinstance(langfuse_public_key, str):
         raise TypeError("langfuse_public_key must be a string")
+
+    model_override = kwargs.get("langfuse_model", None)
+    if model_override is not None and not isinstance(model_override, str):
+        raise TypeError("langfuse_model must be a string")
 
     trace_id = kwargs.get("trace_id", None)
     if trace_id is not None and not isinstance(trace_id, str):
@@ -564,7 +602,12 @@ def _get_langfuse_data_from_kwargs(resource: OpenAiDefinition, kwargs: Any) -> A
         else:
             metadata = {}
 
-    model = kwargs.get("model", None) or None
+    # langfuse_model wins over the request model (the deployment name on Azure).
+    request_model = kwargs.get("model", None) or None
+    model = model_override or request_model
+
+    if model_override is not None and request_model != model_override:
+        metadata = _add_model_metadata(metadata, "request_model", request_model)
 
     prompt = None
 
@@ -680,6 +723,7 @@ def _get_langfuse_data_from_kwargs(resource: OpenAiDefinition, kwargs: Any) -> A
         "input": prompt,
         "model_parameters": modelParameters,
         "model": model or None,
+        "model_override": model_override or None,
         "prompt": langfuse_prompt,
     }
 
@@ -1043,6 +1087,7 @@ def _finalize_stream_response(
     generation: LangfuseGeneration,
     completion_start_time: Optional[datetime],
     model_parameters: Optional[Any] = None,
+    model_override: Optional[str] = None,
 ) -> None:
     try:
         model, completion, usage, metadata, service_tier = (
@@ -1055,9 +1100,9 @@ def _finalize_stream_response(
             completion,
             generation,
             completion_start_time,
-            model=model,
+            model=model_override or model,
             usage=usage,
-            metadata=metadata,
+            metadata=_get_response_model_metadata(model_override, model, metadata),
             model_parameters=_merge_service_tier_into_model_parameters(
                 model_parameters, service_tier
             ),
@@ -1074,6 +1119,7 @@ def _instrument_openai_stream(
     response: Any,
     generation: LangfuseGeneration,
     model_parameters: Optional[Any] = None,
+    model_override: Optional[str] = None,
 ) -> Any:
     if not hasattr(response, "_iterator"):
         return LangfuseResponseGeneratorSync(
@@ -1081,6 +1127,7 @@ def _instrument_openai_stream(
             response=response,
             generation=generation,
             model_parameters=model_parameters,
+            model_override=model_override,
         )
 
     items: list[Any] = []
@@ -1101,6 +1148,7 @@ def _instrument_openai_stream(
             generation=generation,
             completion_start_time=completion_start_time,
             model_parameters=model_parameters,
+            model_override=model_override,
         )
 
     response._langfuse_finalize_once = finalize_once  # type: ignore[attr-defined]
@@ -1136,6 +1184,7 @@ def _instrument_openai_async_stream(
     response: Any,
     generation: LangfuseGeneration,
     model_parameters: Optional[Any] = None,
+    model_override: Optional[str] = None,
 ) -> Any:
     if not hasattr(response, "_iterator"):
         return LangfuseResponseGeneratorAsync(
@@ -1143,6 +1192,7 @@ def _instrument_openai_async_stream(
             response=response,
             generation=generation,
             model_parameters=model_parameters,
+            model_override=model_override,
         )
 
     items: list[Any] = []
@@ -1163,6 +1213,7 @@ def _instrument_openai_async_stream(
             generation=generation,
             completion_start_time=completion_start_time,
             model_parameters=model_parameters,
+            model_override=model_override,
         )
 
     response._langfuse_finalize_once = finalize_once  # type: ignore[attr-defined]
@@ -1297,6 +1348,7 @@ def _wrap(
                 response=openai_response,
                 generation=generation,
                 model_parameters=langfuse_data.get("model_parameters", None),
+                model_override=langfuse_data.get("model_override", None),
             )
         elif _is_streaming_response(openai_response):
             return LangfuseResponseGeneratorSync(
@@ -1304,6 +1356,7 @@ def _wrap(
                 response=openai_response,
                 generation=generation,
                 model_parameters=langfuse_data.get("model_parameters", None),
+                model_override=langfuse_data.get("model_override", None),
             )
 
         else:
@@ -1316,7 +1369,10 @@ def _wrap(
             )
 
             generation.update(
-                model=model,
+                model=langfuse_data.get("model_override", None) or model,
+                metadata=_get_response_model_metadata(
+                    langfuse_data.get("model_override", None), model
+                ),
                 output=completion,
                 usage_details=usage,
                 cost_details=_parse_cost(parsed_response.usage)
@@ -1330,7 +1386,7 @@ def _wrap(
         return openai_response
     except Exception as ex:
         logger.warning(ex)
-        model = kwargs.get("model", None) or None
+        model = langfuse_data.get("model", None)
         generation.update(
             status_message=str(ex),
             level="ERROR",
@@ -1384,6 +1440,7 @@ async def _wrap_async(
                 response=openai_response,
                 generation=generation,
                 model_parameters=langfuse_data.get("model_parameters", None),
+                model_override=langfuse_data.get("model_override", None),
             )
         elif _is_streaming_response(openai_response):
             return LangfuseResponseGeneratorAsync(
@@ -1391,6 +1448,7 @@ async def _wrap_async(
                 response=openai_response,
                 generation=generation,
                 model_parameters=langfuse_data.get("model_parameters", None),
+                model_override=langfuse_data.get("model_override", None),
             )
 
         else:
@@ -1402,7 +1460,10 @@ async def _wrap_async(
                 )
             )
             generation.update(
-                model=model,
+                model=langfuse_data.get("model_override", None) or model,
+                metadata=_get_response_model_metadata(
+                    langfuse_data.get("model_override", None), model
+                ),
                 output=completion,
                 usage_details=usage,
                 cost_details=_parse_cost(parsed_response.usage)
@@ -1416,7 +1477,7 @@ async def _wrap_async(
         return openai_response
     except Exception as ex:
         logger.warning(ex)
-        model = kwargs.get("model", None) or None
+        model = langfuse_data.get("model", None)
         generation.update(
             status_message=str(ex),
             level="ERROR",
@@ -1458,6 +1519,7 @@ class LangfuseResponseGeneratorSync:
         response: Any,
         generation: Any,
         model_parameters: Optional[Any] = None,
+        model_override: Optional[str] = None,
     ) -> None:
         self.items: list[Any] = []
 
@@ -1465,6 +1527,7 @@ class LangfuseResponseGeneratorSync:
         self.response = response
         self.generation = generation
         self.model_parameters = model_parameters
+        self.model_override = model_override
         self.completion_start_time: Optional[datetime] = None
         self._is_finalized = False
 
@@ -1521,6 +1584,7 @@ class LangfuseResponseGeneratorSync:
             generation=self.generation,
             completion_start_time=self.completion_start_time,
             model_parameters=self.model_parameters,
+            model_override=self.model_override,
         )
 
 
@@ -1532,6 +1596,7 @@ class LangfuseResponseGeneratorAsync:
         response: Any,
         generation: Any,
         model_parameters: Optional[Any] = None,
+        model_override: Optional[str] = None,
     ) -> None:
         self.items: list[Any] = []
 
@@ -1539,6 +1604,7 @@ class LangfuseResponseGeneratorAsync:
         self.response = response
         self.generation = generation
         self.model_parameters = model_parameters
+        self.model_override = model_override
         self.completion_start_time: Optional[datetime] = None
         self._is_finalized = False
 
@@ -1586,6 +1652,7 @@ class LangfuseResponseGeneratorAsync:
             generation=self.generation,
             completion_start_time=self.completion_start_time,
             model_parameters=self.model_parameters,
+            model_override=self.model_override,
         )
 
     async def close(self) -> None:

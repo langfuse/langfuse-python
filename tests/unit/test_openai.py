@@ -1611,3 +1611,324 @@ def test_responses_create_does_not_consume_input_iterator(
     langfuse_memory_client.flush()
     span = get_span("unit-responses-iterator")
     assert json_attr(span, LangfuseOtelSpanAttributes.OBSERVATION_INPUT) == messages
+
+
+# `langfuse_model` lets callers record a canonical model name, e.g. when Azure
+# OpenAI requires the deployment name as the request `model`.
+
+
+def test_chat_completion_without_langfuse_model_uses_response_model(
+    langfuse_memory_client, get_span
+):
+    openai_client = lf_openai.OpenAI(api_key="test")
+    response = _make_chat_response()
+    response.model = "gpt-5.5-2026-01-01"
+
+    with patch.object(openai_client.chat.completions, "_post", return_value=response):
+        openai_client.chat.completions.create(
+            name="unit-openai-model-default",
+            model="my-azure-deployment",
+            messages=[{"role": "user", "content": "1 + 1 = ?"}],
+        )
+
+    langfuse_memory_client.flush()
+    span = get_span("unit-openai-model-default")
+
+    assert (
+        span.attributes[LangfuseOtelSpanAttributes.OBSERVATION_MODEL]
+        == "gpt-5.5-2026-01-01"
+    )
+
+
+def test_chat_completion_langfuse_model_overrides_request_and_response_model(
+    langfuse_memory_client, get_span
+):
+    openai_client = lf_openai.OpenAI(api_key="test")
+    response = _make_chat_response()
+    response.model = "gpt-5.5-2026-01-01"
+
+    with patch.object(
+        openai_client.chat.completions, "_post", return_value=response
+    ) as post:
+        result = openai_client.chat.completions.create(
+            name="unit-openai-langfuse-model",
+            model="my-azure-deployment",
+            langfuse_model="gpt-5.5",
+            messages=[{"role": "user", "content": "1 + 1 = ?"}],
+        )
+
+    assert result is response
+    # The override is Langfuse-only and must not reach the provider request.
+    request_body = post.call_args.kwargs["body"]
+    assert "langfuse_model" not in request_body
+    assert request_body["model"] == "my-azure-deployment"
+
+    langfuse_memory_client.flush()
+    span = get_span("unit-openai-langfuse-model")
+
+    assert span.attributes[LangfuseOtelSpanAttributes.OBSERVATION_MODEL] == "gpt-5.5"
+
+
+@pytest.mark.asyncio
+async def test_async_chat_completion_langfuse_model_overrides_response_model(
+    langfuse_memory_client, get_span
+):
+    openai_client = lf_openai.AsyncOpenAI(api_key="test")
+    response = _make_chat_response()
+    response.model = "gpt-5.5-2026-01-01"
+
+    with patch.object(openai_client.chat.completions, "_post", return_value=response):
+        await openai_client.chat.completions.create(
+            name="unit-openai-async-langfuse-model",
+            model="my-azure-deployment",
+            langfuse_model="gpt-5.5",
+            messages=[{"role": "user", "content": "1 + 1 = ?"}],
+        )
+
+    langfuse_memory_client.flush()
+    span = get_span("unit-openai-async-langfuse-model")
+
+    assert span.attributes[LangfuseOtelSpanAttributes.OBSERVATION_MODEL] == "gpt-5.5"
+
+
+def test_openai_stream_langfuse_model_overrides_chunk_model(
+    langfuse_memory_client, get_span
+):
+    openai_client = lf_openai.OpenAI(api_key="test")
+    raw_stream = DummyOpenAIStream(_make_chat_stream_chunks(), DummySyncResponse())
+
+    with patch.object(openai_client.chat.completions, "_post", return_value=raw_stream):
+        stream = openai_client.chat.completions.create(
+            name="unit-openai-stream-langfuse-model",
+            model="my-azure-deployment",
+            langfuse_model="gpt-5.5",
+            messages=[{"role": "user", "content": "1 + 1 = ?"}],
+            stream=True,
+        )
+        list(stream)
+        stream.close()
+
+    langfuse_memory_client.flush()
+    span = get_span("unit-openai-stream-langfuse-model")
+
+    assert span.attributes[LangfuseOtelSpanAttributes.OBSERVATION_MODEL] == "gpt-5.5"
+    assert span.attributes[LangfuseOtelSpanAttributes.OBSERVATION_OUTPUT] == "2"
+
+
+def test_generator_stream_langfuse_model_overrides_chunk_model(
+    langfuse_memory_client, get_span
+):
+    openai_client = lf_openai.OpenAI(api_key="test")
+
+    with patch.object(
+        openai_client.chat.completions,
+        "_post",
+        return_value=(chunk for chunk in _make_chat_stream_chunks()),
+    ):
+        stream = openai_client.chat.completions.create(
+            name="unit-openai-generator-stream-langfuse-model",
+            model="my-azure-deployment",
+            langfuse_model="gpt-5.5",
+            messages=[{"role": "user", "content": "1 + 1 = ?"}],
+            stream=True,
+        )
+        list(stream)
+
+    langfuse_memory_client.flush()
+    span = get_span("unit-openai-generator-stream-langfuse-model")
+
+    assert span.attributes[LangfuseOtelSpanAttributes.OBSERVATION_MODEL] == "gpt-5.5"
+
+
+@pytest.mark.asyncio
+async def test_openai_async_stream_langfuse_model_overrides_chunk_model(
+    langfuse_memory_client, get_span
+):
+    openai_client = lf_openai.AsyncOpenAI(api_key="test")
+    raw_stream = DummyOpenAIAsyncStream(
+        _make_chat_stream_chunks(), DummyAsyncResponse()
+    )
+
+    with patch.object(openai_client.chat.completions, "_post", return_value=raw_stream):
+        stream = await openai_client.chat.completions.create(
+            name="unit-openai-async-stream-langfuse-model",
+            model="my-azure-deployment",
+            langfuse_model="gpt-5.5",
+            messages=[{"role": "user", "content": "1 + 1 = ?"}],
+            stream=True,
+        )
+        async for _ in stream:
+            pass
+        await stream.aclose()
+
+    langfuse_memory_client.flush()
+    span = get_span("unit-openai-async-stream-langfuse-model")
+
+    assert span.attributes[LangfuseOtelSpanAttributes.OBSERVATION_MODEL] == "gpt-5.5"
+
+
+def test_chat_completion_error_uses_langfuse_model(langfuse_memory_client, get_span):
+    openai_client = lf_openai.OpenAI(api_key="test")
+
+    with patch.object(
+        openai_client.chat.completions,
+        "_post",
+        side_effect=RuntimeError("boom"),
+    ):
+        with pytest.raises(RuntimeError, match="boom"):
+            openai_client.chat.completions.create(
+                name="unit-openai-error-langfuse-model",
+                model="my-azure-deployment",
+                langfuse_model="gpt-5.5",
+                messages=[{"role": "user", "content": "explode"}],
+            )
+
+    langfuse_memory_client.flush()
+    span = get_span("unit-openai-error-langfuse-model")
+
+    assert span.attributes[LangfuseOtelSpanAttributes.OBSERVATION_LEVEL] == "ERROR"
+    assert span.attributes[LangfuseOtelSpanAttributes.OBSERVATION_MODEL] == "gpt-5.5"
+
+
+def test_langfuse_model_must_be_a_string():
+    openai_client = lf_openai.OpenAI(api_key="test")
+
+    with patch.object(openai_client.chat.completions, "_post") as post:
+        with pytest.raises(TypeError, match="langfuse_model must be a string"):
+            openai_client.chat.completions.create(
+                model="my-azure-deployment",
+                langfuse_model=123,
+                messages=[{"role": "user", "content": "1 + 1 = ?"}],
+            )
+
+    post.assert_not_called()
+
+
+def test_langfuse_model_keeps_request_and_response_model_in_metadata(
+    langfuse_memory_client, get_span
+):
+    openai_client = lf_openai.OpenAI(api_key="test")
+    response = _make_chat_response()
+    response.model = "gpt-5.5-2026-01-01"
+
+    with patch.object(openai_client.chat.completions, "_post", return_value=response):
+        openai_client.chat.completions.create(
+            name="unit-openai-langfuse-model-metadata",
+            model="my-azure-deployment",
+            langfuse_model="gpt-5.5",
+            messages=[{"role": "user", "content": "1 + 1 = ?"}],
+            metadata={"suite": "unit"},
+        )
+
+    langfuse_memory_client.flush()
+    span = get_span("unit-openai-langfuse-model-metadata")
+
+    assert span.attributes[LangfuseOtelSpanAttributes.OBSERVATION_MODEL] == "gpt-5.5"
+    assert (
+        span.attributes["langfuse.observation.metadata.request_model"]
+        == '"my-azure-deployment"'
+    )
+    assert (
+        span.attributes["langfuse.observation.metadata.response_model"]
+        == '"gpt-5.5-2026-01-01"'
+    )
+    assert span.attributes["langfuse.observation.metadata.suite"] == '"unit"'
+
+
+def test_langfuse_model_does_not_overwrite_caller_metadata_keys(
+    langfuse_memory_client, get_span
+):
+    openai_client = lf_openai.OpenAI(api_key="test")
+
+    with patch.object(
+        openai_client.chat.completions, "_post", return_value=_make_chat_response()
+    ):
+        openai_client.chat.completions.create(
+            name="unit-openai-langfuse-model-caller-metadata",
+            model="my-azure-deployment",
+            langfuse_model="gpt-5.5",
+            messages=[{"role": "user", "content": "1 + 1 = ?"}],
+            metadata={"request_model": "caller-value"},
+        )
+
+    langfuse_memory_client.flush()
+    span = get_span("unit-openai-langfuse-model-caller-metadata")
+
+    assert (
+        span.attributes["langfuse.observation.metadata.request_model"]
+        == '"caller-value"'
+    )
+
+
+def test_openai_stream_langfuse_model_keeps_response_model_in_metadata(
+    langfuse_memory_client, get_span
+):
+    openai_client = lf_openai.OpenAI(api_key="test")
+    raw_stream = DummyOpenAIStream(_make_chat_stream_chunks(), DummySyncResponse())
+
+    with patch.object(openai_client.chat.completions, "_post", return_value=raw_stream):
+        stream = openai_client.chat.completions.create(
+            name="unit-openai-stream-langfuse-model-metadata",
+            model="my-azure-deployment",
+            langfuse_model="gpt-5.5",
+            messages=[{"role": "user", "content": "1 + 1 = ?"}],
+            stream=True,
+        )
+        list(stream)
+        stream.close()
+
+    langfuse_memory_client.flush()
+    span = get_span("unit-openai-stream-langfuse-model-metadata")
+
+    assert (
+        span.attributes["langfuse.observation.metadata.request_model"]
+        == '"my-azure-deployment"'
+    )
+    assert (
+        span.attributes["langfuse.observation.metadata.response_model"]
+        == '"gpt-4o-mini"'
+    )
+    assert span.attributes["langfuse.observation.metadata.finish_reason"] == '"stop"'
+
+
+def test_langfuse_model_metadata_skips_names_equal_to_override(
+    langfuse_memory_client, get_span
+):
+    openai_client = lf_openai.OpenAI(api_key="test")
+    response = _make_chat_response()
+    response.model = "gpt-5.5"
+
+    with patch.object(openai_client.chat.completions, "_post", return_value=response):
+        openai_client.chat.completions.create(
+            name="unit-openai-langfuse-model-equal",
+            model="gpt-5.5",
+            langfuse_model="gpt-5.5",
+            messages=[{"role": "user", "content": "1 + 1 = ?"}],
+        )
+
+    langfuse_memory_client.flush()
+    span = get_span("unit-openai-langfuse-model-equal")
+
+    assert "langfuse.observation.metadata.request_model" not in span.attributes
+    assert "langfuse.observation.metadata.response_model" not in span.attributes
+
+
+def test_without_langfuse_model_no_model_metadata_is_added(
+    langfuse_memory_client, get_span
+):
+    openai_client = lf_openai.OpenAI(api_key="test")
+    response = _make_chat_response()
+    response.model = "gpt-5.5-2026-01-01"
+
+    with patch.object(openai_client.chat.completions, "_post", return_value=response):
+        openai_client.chat.completions.create(
+            name="unit-openai-no-langfuse-model-metadata",
+            model="my-azure-deployment",
+            messages=[{"role": "user", "content": "1 + 1 = ?"}],
+        )
+
+    langfuse_memory_client.flush()
+    span = get_span("unit-openai-no-langfuse-model-metadata")
+
+    assert "langfuse.observation.metadata.request_model" not in span.attributes
+    assert "langfuse.observation.metadata.response_model" not in span.attributes
