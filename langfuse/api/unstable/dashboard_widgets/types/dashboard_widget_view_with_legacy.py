@@ -17,6 +17,7 @@ class DashboardWidgetViewWithLegacy(enum.StrEnum):
     SCORES_NUMERIC = "scores-numeric"
     SCORES_BOOLEAN = "scores-boolean"
     SCORES_CATEGORICAL = "scores-categorical"
+    BILLABLE_UNITS = "billable-units"
     TRACES = "traces"
 
     def visit(
@@ -25,6 +26,7 @@ class DashboardWidgetViewWithLegacy(enum.StrEnum):
         scores_numeric: typing.Callable[[], T_Result],
         scores_boolean: typing.Callable[[], T_Result],
         scores_categorical: typing.Callable[[], T_Result],
+        billable_units: typing.Callable[[], T_Result],
         traces: typing.Callable[[], T_Result],
     ) -> T_Result:
         if self is DashboardWidgetViewWithLegacy.OBSERVATIONS:
@@ -35,5 +37,7 @@ class DashboardWidgetViewWithLegacy(enum.StrEnum):
             return scores_boolean()
         if self is DashboardWidgetViewWithLegacy.SCORES_CATEGORICAL:
             return scores_categorical()
+        if self is DashboardWidgetViewWithLegacy.BILLABLE_UNITS:
+            return billable_units()
         if self is DashboardWidgetViewWithLegacy.TRACES:
             return traces()
