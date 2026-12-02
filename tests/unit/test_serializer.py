@@ -1,3 +1,4 @@
+import base64
 import json
 import threading
 from dataclasses import dataclass
@@ -6,9 +7,15 @@ from enum import Enum
 from pathlib import Path
 from uuid import UUID
 
+import httpx
 import pytest
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from pydantic import BaseModel, SecretBytes, SecretStr
 
+from langfuse import observe
+from langfuse._client.attributes import LangfuseOtelSpanAttributes
+from langfuse._client.span_exporter import LangfuseTransformingSpanExporter
+from langfuse._client.span_processor import LangfuseSpanProcessor
 from langfuse._utils.serializer import (
     EventSerializer,
 )
@@ -573,14 +580,6 @@ def test_dict_with_non_string_keys_is_serialized(input_obj, expected):
 
 
 def test_langfuse_client_and_runtime_objects_are_not_expanded(langfuse_memory_client):
-    import base64
-
-    import httpx
-    from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
-
-    from langfuse._client.span_exporter import LangfuseTransformingSpanExporter
-    from langfuse._client.span_processor import LangfuseSpanProcessor
-
     secret = "test-secret-key"
     basic_auth = base64.b64encode(f"test-public-key:{secret}".encode("utf-8")).decode(
         "ascii"
@@ -662,9 +661,6 @@ def test_langfuse_client_and_runtime_objects_are_not_expanded(langfuse_memory_cl
 def test_observe_does_not_leak_langfuse_secret_in_captured_input(
     langfuse_memory_client, get_span
 ):
-    from langfuse import observe
-    from langfuse._client.attributes import LangfuseOtelSpanAttributes
-
     class _ItemWithClient:
         def __init__(self, prompt: str, langfuse: object) -> None:
             self.prompt = prompt
