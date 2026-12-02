@@ -1,3 +1,4 @@
+import base64
 import json
 import threading
 from dataclasses import dataclass
@@ -6,9 +7,15 @@ from enum import Enum
 from pathlib import Path
 from uuid import UUID
 
+import httpx
 import pytest
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from pydantic import BaseModel, SecretBytes, SecretStr
 
+from langfuse import observe
+from langfuse._client.attributes import LangfuseOtelSpanAttributes
+from langfuse._client.span_exporter import LangfuseTransformingSpanExporter
+from langfuse._client.span_processor import LangfuseSpanProcessor
 from langfuse._utils.serializer import (
     EventSerializer,
 )
@@ -570,3 +577,113 @@ def test_dict_with_non_string_keys_is_serialized(input_obj, expected):
     result = json.loads(EventSerializer().encode(input_obj))
 
     assert result == expected
+
+
+def test_langfuse_client_and_runtime_objects_are_not_expanded(langfuse_memory_client):
+    secret = "test-secret-key"
+    basic_auth = base64.b64encode(f"test-public-key:{secret}".encode("utf-8")).decode(
+        "ascii"
+    )
+
+    class _ItemWithClient:
+        def __init__(self, item_id: str, langfuse: object) -> None:
+            self.id = item_id
+            self.langfuse = langfuse
+
+    serializer = EventSerializer()
+
+    # Direct client
+    direct = serializer.encode(langfuse_memory_client)
+    assert direct == '"<Langfuse>"'
+    assert secret not in direct
+
+    # Nested client on a wrapper object (e.g. user context or dataset item wrapper)
+    wrapped = serializer.encode(_ItemWithClient("item-1", langfuse_memory_client))
+    assert json.loads(wrapped) == {"id": "item-1", "langfuse": "<Langfuse>"}
+    assert secret not in wrapped
+
+    # Internal resource manager, API clients, sub-clients, HTTP clients, and OTEL exporters
+    assert serializer.encode(langfuse_memory_client._resources) == (
+        '"<LangfuseResourceManager>"'
+    )
+    assert serializer.encode(langfuse_memory_client.api) == '"<LangfuseAPI>"'
+    assert serializer.encode(langfuse_memory_client.async_api) == '"<AsyncLangfuseAPI>"'
+
+    subclient_encoded = serializer.encode(langfuse_memory_client.api.datasets)
+    assert secret not in subclient_encoded
+    assert basic_auth not in subclient_encoded
+    assert '"<SyncClientWrapper>"' in subclient_encoded
+
+    with httpx.Client(headers={"Authorization": f"Bearer {secret}"}) as sync_http:
+        encoded_sync_http = serializer.encode(sync_http)
+        assert encoded_sync_http == '"<Client>"'
+        assert secret not in encoded_sync_http
+
+    async_http = httpx.AsyncClient(headers={"Authorization": f"Bearer {secret}"})
+    encoded_async_http = serializer.encode(async_http)
+    assert encoded_async_http == '"<AsyncClient>"'
+    assert secret not in encoded_async_http
+
+    otlp_exporter = OTLPSpanExporter(
+        endpoint="http://test-host/api/public/otel/v1/traces",
+        headers={"Authorization": f"Basic {basic_auth}"},
+    )
+    try:
+        encoded_otlp = serializer.encode(otlp_exporter)
+        assert encoded_otlp == '"<OTLPSpanExporter>"'
+        assert basic_auth not in encoded_otlp
+
+        transforming_exporter = LangfuseTransformingSpanExporter(
+            exporter=otlp_exporter,
+            media_manager=langfuse_memory_client._resources._media_manager,
+            mask_otel_spans=None,
+        )
+        encoded_transforming = serializer.encode(transforming_exporter)
+        assert encoded_transforming == '"<LangfuseTransformingSpanExporter>"'
+        assert basic_auth not in encoded_transforming
+    finally:
+        otlp_exporter.shutdown()
+
+    processor = LangfuseSpanProcessor(
+        public_key="test-public-key",
+        secret_key=secret,
+        base_url="http://test-host",
+    )
+    try:
+        encoded_processor = serializer.encode(processor)
+        assert encoded_processor == '"<LangfuseSpanProcessor>"'
+        assert secret not in encoded_processor
+        assert basic_auth not in encoded_processor
+    finally:
+        processor.shutdown()
+
+
+def test_observe_does_not_leak_langfuse_secret_in_captured_input(
+    langfuse_memory_client, get_span
+):
+    class _ItemWithClient:
+        def __init__(self, prompt: str, langfuse: object) -> None:
+            self.prompt = prompt
+            self.langfuse = langfuse
+
+    @observe(name="eval_task")
+    def run_task(client, *, item):
+        return item.prompt
+
+    assert (
+        run_task(
+            langfuse_memory_client,
+            item=_ItemWithClient("hello", langfuse_memory_client),
+        )
+        == "hello"
+    )
+    langfuse_memory_client.flush()
+
+    span = get_span("eval_task")
+    raw_input = span.attributes[LangfuseOtelSpanAttributes.OBSERVATION_INPUT]
+    assert isinstance(raw_input, str)
+    assert "test-secret-key" not in raw_input
+    assert json.loads(raw_input) == {
+        "args": ["<Langfuse>"],
+        "kwargs": {"item": {"prompt": "hello", "langfuse": "<Langfuse>"}},
+    }
