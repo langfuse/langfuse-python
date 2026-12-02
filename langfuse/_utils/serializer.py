@@ -10,7 +10,7 @@ from datetime import date, datetime
 from json import JSONEncoder
 from logging import getLogger
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 from uuid import UUID
 
 from pydantic import BaseModel, SecretBytes, SecretStr
@@ -36,6 +36,44 @@ logger = getLogger(__name__)
 
 _MAX_SAFE_INT = 2**53 - 1
 _MIN_SAFE_INT = -(2**53) + 1
+
+_REDACTED_RUNTIME_TYPES: Optional[tuple[type[Any], ...]] = None
+
+
+def _get_redacted_runtime_types() -> tuple[type[Any], ...]:
+    """Lazily resolve SDK/HTTP runtime types that must not be expanded via __dict__."""
+    global _REDACTED_RUNTIME_TYPES
+    if _REDACTED_RUNTIME_TYPES is not None:
+        return _REDACTED_RUNTIME_TYPES
+
+    import httpx
+    from opentelemetry.exporter.otlp.proto.http.trace_exporter import (
+        OTLPSpanExporter,
+    )
+
+    from langfuse._client.client import Langfuse
+    from langfuse._client.resource_manager import LangfuseResourceManager
+    from langfuse._client.span_exporter import LangfuseTransformingSpanExporter
+    from langfuse._client.span_processor import LangfuseSpanProcessor
+    from langfuse.api.client import AsyncLangfuseAPI, LangfuseAPI
+    from langfuse.api.core.client_wrapper import BaseClientWrapper
+    from langfuse.api.core.http_client import AsyncHttpClient, HttpClient
+
+    _REDACTED_RUNTIME_TYPES = (
+        Langfuse,
+        LangfuseResourceManager,
+        LangfuseSpanProcessor,
+        LangfuseTransformingSpanExporter,
+        LangfuseAPI,
+        AsyncLangfuseAPI,
+        BaseClientWrapper,
+        HttpClient,
+        AsyncHttpClient,
+        OTLPSpanExporter,
+        httpx.Client,
+        httpx.AsyncClient,
+    )
+    return _REDACTED_RUNTIME_TYPES
 
 
 class EventSerializer(JSONEncoder):
@@ -185,6 +223,11 @@ class EventSerializer(JSONEncoder):
             # Useful for serializing protobuf messages
             if isinstance(obj, Sequence):
                 return [self.default(item) for item in obj]
+
+            # Never expand SDK/HTTP runtime objects via __slots__/__dict__, as
+            # they hold credentials (secret_key, Basic Auth headers) and large internal state.
+            if isinstance(obj, _get_redacted_runtime_types()):
+                return f"<{type(obj).__name__}>"
 
             if hasattr(obj, "__slots__"):
                 obj_id = id(obj)
