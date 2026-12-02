@@ -1,24 +1,24 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.11, <4.0"
 
 [options]
-exclude-newer = "0001-01-01T00:00:00Z" # This has no effect and is included for backwards compatibility when using relative exclude-newer values.
+exclude-newer = "2026-11-25T09:06:46.630548384Z"
 exclude-newer-span = "P7D"
 
 [options.exclude-newer-package]
-opentelemetry-api = { timestamp = "0001-01-01T00:00:00Z", span = "P3D" }
-opentelemetry-exporter-http-transport = { timestamp = "0001-01-01T00:00:00Z", span = "P3D" }
-opentelemetry-exporter-otlp-common = { timestamp = "0001-01-01T00:00:00Z", span = "P3D" }
-opentelemetry-exporter-otlp-proto-common = { timestamp = "0001-01-01T00:00:00Z", span = "P3D" }
-opentelemetry-exporter-otlp-proto-http = { timestamp = "0001-01-01T00:00:00Z", span = "P3D" }
-opentelemetry-instrumentation = { timestamp = "0001-01-01T00:00:00Z", span = "P3D" }
-opentelemetry-instrumentation-threading = { timestamp = "0001-01-01T00:00:00Z", span = "P3D" }
-opentelemetry-proto = { timestamp = "0001-01-01T00:00:00Z", span = "P3D" }
-opentelemetry-sdk = { timestamp = "0001-01-01T00:00:00Z", span = "P3D" }
-opentelemetry-semantic-conventions = { timestamp = "0001-01-01T00:00:00Z", span = "P3D" }
-pydantic = { timestamp = "0001-01-01T00:00:00Z", span = "P3D" }
-pydantic-core = { timestamp = "0001-01-01T00:00:00Z", span = "P3D" }
+opentelemetry-sdk = { timestamp = "2026-11-29T09:06:46.630563281Z", span = "P3D" }
+opentelemetry-exporter-otlp-proto-common = { timestamp = "2026-11-29T09:06:46.630565416Z", span = "P3D" }
+opentelemetry-api = { timestamp = "2026-11-29T09:06:46.630562671Z", span = "P3D" }
+opentelemetry-instrumentation-threading = { timestamp = "2026-11-29T09:06:46.630568822Z", span = "P3D" }
+opentelemetry-proto = { timestamp = "2026-11-29T09:06:46.630564754Z", span = "P3D" }
+opentelemetry-exporter-otlp-proto-http = { timestamp = "2026-11-29T09:06:46.630566067Z", span = "P3D" }
+opentelemetry-exporter-http-transport = { timestamp = "2026-11-29T09:06:46.63056756Z", span = "P3D" }
+opentelemetry-semantic-conventions = { timestamp = "2026-11-29T09:06:46.630564133Z", span = "P3D" }
+pydantic-core = { timestamp = "2026-11-29T09:06:46.630561919Z", span = "P3D" }
+pydantic = { timestamp = "2026-11-29T09:06:46.630556349Z", span = "P3D" }
+opentelemetry-exporter-otlp-common = { timestamp = "2026-11-29T09:06:46.630566928Z", span = "P3D" }
+opentelemetry-instrumentation = { timestamp = "2026-11-29T09:06:46.630568161Z", span = "P3D" }
 
 [[package]]
 name = "annotated-types"
@@ -707,7 +707,7 @@ wheels = [
 
 [[package]]
 name = "langfuse"
-version = "5.2.0"
+version = "5.3.0"
 source = { editable = "." }
 dependencies = [
     { name = "backoff" },
