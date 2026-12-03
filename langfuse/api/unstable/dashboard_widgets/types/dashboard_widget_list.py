@@ -5,11 +5,11 @@ import typing
 import pydantic
 from ....core.pydantic_utilities import UniversalBaseModel
 from ....utils.pagination.types.meta_response import MetaResponse
-from .dashboard_widget import DashboardWidget
+from .dashboard_widget_read import DashboardWidgetRead
 
 
 class DashboardWidgetList(UniversalBaseModel):
-    data: typing.List[DashboardWidget]
+    data: typing.List[DashboardWidgetRead]
     meta: MetaResponse
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(
