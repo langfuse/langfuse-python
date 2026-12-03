@@ -46,7 +46,7 @@ class RawPromptVersionClient:
             Version of the prompt to update
 
         new_labels : typing.Optional[typing.Sequence[str]]
-            New labels for the prompt version. Labels are unique across versions. The "latest" label is reserved and managed by Langfuse.
+            New labels for the prompt version. Labels are unique across versions. The "latest" label is reserved and managed by Langfuse. A version can have at most 4000 labels.
 
         remove_labels : typing.Optional[typing.Sequence[str]]
             Labels to remove from the prompt version. The "latest" label is reserved and managed by Langfuse.
@@ -173,7 +173,7 @@ class AsyncRawPromptVersionClient:
             Version of the prompt to update
 
         new_labels : typing.Optional[typing.Sequence[str]]
-            New labels for the prompt version. Labels are unique across versions. The "latest" label is reserved and managed by Langfuse.
+            New labels for the prompt version. Labels are unique across versions. The "latest" label is reserved and managed by Langfuse. A version can have at most 4000 labels.
 
         remove_labels : typing.Optional[typing.Sequence[str]]
             Labels to remove from the prompt version. The "latest" label is reserved and managed by Langfuse.
