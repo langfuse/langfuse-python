@@ -3380,7 +3380,7 @@ class Langfuse:
                 items matching the filter. Useful for testing or limiting evaluation runs.
                 Default: None (process all).
             max_concurrency: Maximum number of items to evaluate concurrently. Controls
-                parallelism and resource usage. Default: 5.
+                parallelism and resource usage. Must be at least 1. Default: 5.
             composite_evaluator: Optional function that creates a composite score from
                 item-level evaluations. Receives the mapped inputs and the item's
                 evaluations, returns Evaluation(s). Useful for weighted averages or
@@ -3417,8 +3417,8 @@ class Langfuse:
                 - item_evaluations: Evaluations per observation ID
 
         Raises:
-            ValueError: If a non-array filter is provided, or the resume token was
-                created for a different filter.
+            ValueError: If a non-array filter is provided, the resume token was
+                created for a different filter, or max_concurrency is less than 1.
 
         Examples:
             Evaluate production observations:
