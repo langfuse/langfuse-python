@@ -90,10 +90,12 @@ def _stat_if_exists(path: Path) -> Optional[os.stat_result]:
 
 
 def _find_cli_lock(directory: Path) -> Optional[Path]:
-    for path in (directory / _CLI_LOCK, Path.cwd() / _CLI_LOCK):
-        if _stat_if_exists(path) is not None:
-            return path
-    return None
+    configured_lock = directory / _CLI_LOCK
+    if _stat_if_exists(configured_lock) is not None:
+        return configured_lock
+
+    cwd_lock = Path.cwd() / _CLI_LOCK
+    return cwd_lock if _stat_if_exists(cwd_lock) is not None else None
 
 
 def _read_cli_lock(file: Optional[Path]) -> dict[Path, SkillReference]:
