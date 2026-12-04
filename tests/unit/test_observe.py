@@ -1,7 +1,6 @@
 import asyncio
 import contextvars
 import gc
-import inspect
 import json
 from typing import Any, AsyncGenerator, Generator, cast
 
@@ -347,14 +346,17 @@ async def test_async_generator_wrapper_aclose_closes_generator_after_span_ended(
 
 
 @pytest.mark.asyncio
-async def test_async_generator_wrapper_defers_span_end_for_unresumed_cancel() -> None:
+async def test_async_generator_wrapper_cancel_runs_cleanup_before_span_end() -> None:
     marker = contextvars.ContextVar("marker", default="ambient")
     seen: list[str] = []
     cleanup_span_states: list[int] = []
+    started = asyncio.Event()
 
     async def generator() -> AsyncGenerator[str, None]:
         try:
             yield "item_0"
+            started.set()
+            await asyncio.sleep(5)
             yield "item_1"
         finally:
             seen.append(marker.get())
@@ -375,24 +377,16 @@ async def test_async_generator_wrapper_defers_span_end_for_unresumed_cancel() ->
 
     async def consume() -> None:
         async for _ in wrapper:
-            await asyncio.sleep(0)
+            pass
 
+    marker.set("ambient-now")
     consumer = asyncio.create_task(consume())
-    for _ in range(4):
-        await asyncio.sleep(0)
-    # Cancel lands before the inner __anext__ task's first step.
-    asyncio.get_running_loop().call_soon(consumer.cancel)
+    await started.wait()
+    consumer.cancel()
     with pytest.raises(asyncio.CancelledError):
         await consumer
 
-    assert raw.ag_frame is not None  # still suspended, never resumed
-    # Span end is deferred so the generator's cleanup can still update it.
-    assert span.ended == 0
-
-    marker.set("ambient-now")
-    await wrapper.aclose()
-
-    assert raw.ag_frame is None  # closed
+    assert raw.ag_frame is None  # closed by the cancellation
     assert seen == ["preserved"]
     assert cleanup_span_states == [0]
     assert span.ended == 1
@@ -400,54 +394,6 @@ async def test_async_generator_wrapper_defers_span_end_for_unresumed_cancel() ->
         {"cleanup": True},
         {"level": "ERROR", "status_message": "CancelledError"},
     ]
-
-
-@pytest.mark.asyncio
-async def test_async_generator_wrapper_defers_unresumed_cancel_without_inspect_api(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # Python < 3.12 has no inspect.getasyncgenstate; the fallback must still defer.
-    monkeypatch.delattr(inspect, "getasyncgenstate", raising=False)
-
-    seen: list[str] = []
-
-    async def generator() -> AsyncGenerator[str, None]:
-        try:
-            yield "item_0"
-            yield "item_1"
-        finally:
-            seen.append("closed")
-
-    span = SpanRecorder()
-    wrapper = _ContextPreservedAsyncGeneratorWrapper(
-        generator(),
-        contextvars.copy_context(),
-        cast(Any, span),
-        False,
-        None,
-    )
-
-    async def consume() -> None:
-        async for _ in wrapper:
-            await asyncio.sleep(0)
-
-    consumer = asyncio.create_task(consume())
-    for _ in range(4):
-        await asyncio.sleep(0)
-    asyncio.get_running_loop().call_soon(consumer.cancel)
-    with pytest.raises(asyncio.CancelledError):
-        await consumer
-
-    assert span.ended == 0
-
-    await wrapper.aclose()
-
-    assert seen == ["closed"]
-    assert span.ended == 1
-    assert span.updates[-1] == {
-        "level": "ERROR",
-        "status_message": "CancelledError",
-    }
 
 
 @pytest.mark.asyncio
@@ -523,3 +469,104 @@ async def test_observe_treats_legacy_marked_coroutine_function_as_async(
 
     span = _finished_spans_by_name(memory_exporter, "marked")[0]
     assert span.attributes[LangfuseOtelSpanAttributes.OBSERVATION_OUTPUT] == "done"
+
+
+@pytest.mark.asyncio
+async def test_async_generator_wrapper_runs_in_consumer_task() -> None:
+    consumer_task = asyncio.current_task()
+    seen_tasks: list[Any] = []
+
+    async def generator() -> AsyncGenerator[str, None]:
+        try:
+            seen_tasks.append(asyncio.current_task())
+            yield "item_0"
+            seen_tasks.append(asyncio.current_task())
+            yield "item_1"
+        finally:
+            seen_tasks.append(asyncio.current_task())
+
+    wrapper = _ContextPreservedAsyncGeneratorWrapper(
+        generator(),
+        contextvars.copy_context(),
+        cast(Any, SpanRecorder()),
+        False,
+        None,
+    )
+
+    assert await wrapper.__anext__() == "item_0"
+    assert await wrapper.__anext__() == "item_1"
+    await wrapper.aclose()
+
+    assert seen_tasks == [consumer_task] * 3
+
+
+@pytest.mark.asyncio
+async def test_async_generator_wrapper_preserves_context_across_yields() -> None:
+    marker = contextvars.ContextVar("marker", default="ambient")
+    seen: list[str] = []
+
+    async def generator() -> AsyncGenerator[str, None]:
+        seen.append(marker.get())
+        marker.set("set-inside-generator")
+        yield "item_0"
+        await asyncio.sleep(0)
+        seen.append(marker.get())
+        yield "item_1"
+
+    context = contextvars.copy_context()
+    context.run(marker.set, "preserved")
+    wrapper = _ContextPreservedAsyncGeneratorWrapper(
+        generator(),
+        context,
+        cast(Any, SpanRecorder()),
+        False,
+        None,
+    )
+
+    assert [item async for item in wrapper] == ["item_0", "item_1"]
+    # Context changes made inside the generator persist across yields
+    # but do not leak into the consumer's context.
+    assert seen == ["preserved", "set-inside-generator"]
+    assert marker.get() == "ambient"
+
+
+@pytest.mark.asyncio
+async def test_observe_async_generator_respects_asyncio_timeout(
+    langfuse_memory_client: Any, memory_exporter: Any
+) -> None:
+    @observe(name="timed_stream")
+    async def timed_stream() -> AsyncGenerator[int, None]:
+        async with asyncio.timeout(0.05):
+            yield 1
+            await asyncio.sleep(5)
+            yield 2
+
+    items: list[int] = []
+    with pytest.raises(TimeoutError):
+        async for item in timed_stream():
+            items.append(item)
+
+    assert items == [1]
+
+    langfuse_memory_client.flush()
+    spans = _finished_spans_by_name(memory_exporter, "timed_stream")
+    assert len(spans) == 1
+    assert spans[0].attributes[LangfuseOtelSpanAttributes.OBSERVATION_LEVEL] == (
+        "ERROR"
+    )
+
+
+@pytest.mark.asyncio
+async def test_observe_async_generator_supports_anyio_cancel_scope(
+    langfuse_memory_client: Any,
+) -> None:
+    anyio = pytest.importorskip("anyio")
+
+    @observe(name="scoped_stream")
+    async def scoped_stream() -> AsyncGenerator[int, None]:
+        with anyio.CancelScope():
+            yield 1
+            await asyncio.sleep(0)
+            yield 2
+
+    assert [item async for item in scoped_stream()] == [1, 2]
