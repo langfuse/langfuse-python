@@ -11,7 +11,7 @@ from opentelemetry.sdk.util import BoundedList
 from opentelemetry.trace import format_span_id, format_trace_id
 
 from langfuse._client.attributes import LangfuseOtelSpanAttributes
-from langfuse._task_manager.media_manager import MediaManager
+from langfuse._task_manager.media_manager import MediaManager, _is_base64_data_uri
 from langfuse._utils.serializer import EventSerializer
 from langfuse.logger import langfuse_logger
 from langfuse.media import LangfuseMedia
@@ -619,15 +619,6 @@ def _is_langfuse_metadata_attribute(attribute_key: str) -> bool:
             LangfuseOtelSpanAttributes.TRACE_METADATA,
         )
     )
-
-
-def _is_base64_data_uri(value: str) -> bool:
-    if not value.startswith("data:") or "," not in value:
-        return False
-
-    header, _ = value.split(",", 1)
-
-    return header.endswith(";base64")
 
 
 def _may_contain_serialized_media(value: str) -> bool:
