@@ -701,7 +701,7 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
         self._context_tokens[run_id] = token
 
     def _get_run_body_context(
-        self, run_id: UUID, langfuse_client: Langfuse
+        self, run_id: UUID, langfuse_client: Langfuse, include_run_span: bool = True
     ) -> Optional[context.Context]:
         # Only hand the run span to a client of the same project.
         if langfuse_client._resources is not self._langfuse_client._resources:
@@ -712,6 +712,11 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
 
         if observation is None or caller_span_context is None:
             return None
+
+        if not include_run_span:
+            # Keep the caller's explicit parent, add the root run attributes only.
+            with self._use_root_propagated_attributes(run_id):
+                return context.get_current()
 
         # A span opened inside the run body is more specific than the run itself.
         if trace.get_current_span().get_span_context() != caller_span_context:
@@ -1580,7 +1585,7 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
 
 
 def _get_langchain_run_context(
-    langfuse_client: Langfuse,
+    langfuse_client: Langfuse, include_run_span: bool = True
 ) -> Optional[context.Context]:
     """Return the context of the LangChain run whose body is currently executing.
 
@@ -1604,7 +1609,9 @@ def _get_langchain_run_context(
             continue
 
         try:
-            run_context = get_run_body_context(run_id, langfuse_client)
+            run_context = get_run_body_context(
+                run_id, langfuse_client, include_run_span
+            )
         except Exception as e:
             langfuse_logger.debug("Skipping handler without run context: %s", e)
             continue

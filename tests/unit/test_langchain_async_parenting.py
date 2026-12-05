@@ -388,6 +388,47 @@ def test_sync_invoke_child_of_explicit_span_stays_under_that_span(
     assert _trees(langfuse_memory_client, memory_exporter) == [EXPLICIT_CHILD_TREE]
 
 
+@pytest.mark.asyncio
+async def test_ainvoke_child_of_explicit_span_keeps_root_run_attributes(
+    langfuse_memory_client, memory_exporter, get_span
+):
+    parent_holder = {}
+
+    with langfuse_memory_client.start_as_current_observation(name="root") as root:
+        parent_holder["root"] = root
+        await _explicit_child_graph(parent_holder).ainvoke(
+            {"log": []},
+            config={
+                "callbacks": [CallbackHandler()],
+                "metadata": {"langfuse_session_id": "graph-session"},
+            },
+        )
+
+    assert _trees(langfuse_memory_client, memory_exporter) == [EXPLICIT_CHILD_TREE]
+    attributes = get_span("explicit").attributes
+    assert attributes[LangfuseOtelSpanAttributes.TRACE_SESSION_ID] == "graph-session"
+
+
+def test_sync_invoke_child_of_explicit_span_keeps_root_run_attributes(
+    langfuse_memory_client, memory_exporter, get_span
+):
+    parent_holder = {}
+
+    with langfuse_memory_client.start_as_current_observation(name="root") as root:
+        parent_holder["root"] = root
+        _explicit_child_graph(parent_holder).invoke(
+            {"log": []},
+            config={
+                "callbacks": [CallbackHandler()],
+                "metadata": {"langfuse_session_id": "graph-session"},
+            },
+        )
+
+    assert _trees(langfuse_memory_client, memory_exporter) == [EXPLICIT_CHILD_TREE]
+    attributes = get_span("explicit").attributes
+    assert attributes[LangfuseOtelSpanAttributes.TRACE_SESSION_ID] == "graph-session"
+
+
 # Non-regression: the run spans must never leak into the caller's context.
 
 
