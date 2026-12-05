@@ -59,6 +59,7 @@ try:
         ToolMessage,
     )
     from langchain_core.outputs import ChatGeneration, LLMResult
+    from langchain_core.runnables.config import var_child_runnable_config
 
 except ImportError:
     raise ModuleNotFoundError(
@@ -162,6 +163,7 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
             ],
         ] = {}
         self._context_tokens: Dict[UUID, Token] = {}
+        self._caller_span_contexts: Dict[UUID, trace.SpanContext] = {}
         self._prompt_to_parent_run_map: Dict[UUID, Any] = {}
         self._updated_completion_start_time_memo: Set[UUID] = set()
         self._trace_context = trace_context
@@ -691,11 +693,37 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
             LangfuseTool,
         ],
     ) -> None:
+        self._caller_span_contexts[run_id] = trace.get_current_span().get_span_context()
         ctx = trace.set_span_in_context(observation._otel_span)
         token = context.attach(ctx)
 
         self._runs[run_id] = observation
         self._context_tokens[run_id] = token
+
+    def _get_run_body_context(
+        self, run_id: UUID, langfuse_client: Langfuse, include_run_span: bool = True
+    ) -> Optional[context.Context]:
+        # Only hand the run span to a client of the same project.
+        if langfuse_client._resources is not self._langfuse_client._resources:
+            return None
+
+        observation = self._runs.get(run_id)
+        caller_span_context = self._caller_span_contexts.get(run_id)
+
+        if observation is None or caller_span_context is None:
+            return None
+
+        if not include_run_span:
+            # Keep the caller's explicit parent, add the root run attributes only.
+            with self._use_root_propagated_attributes(run_id):
+                return context.get_current()
+
+        # A span opened inside the run body is more specific than the run itself.
+        if trace.get_current_span().get_span_context() != caller_span_context:
+            return None
+
+        with self._use_root_propagated_attributes(run_id):
+            return trace.set_span_in_context(observation._otel_span)
 
     def _detach_observation(
         self, run_id: UUID
@@ -710,6 +738,7 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
         ]
     ]:
         token = self._context_tokens.pop(run_id, None)
+        self._caller_span_contexts.pop(run_id, None)
 
         if token:
             _detach_context_token_safely(token)
@@ -1553,6 +1582,44 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
             run_id,
             parent_run_id,
         )
+
+
+def _get_langchain_run_context(
+    langfuse_client: Langfuse, include_run_span: bool = True
+) -> Optional[context.Context]:
+    """Return the context of the LangChain run whose body is currently executing.
+
+    In async runs LangChain calls sync handlers via run_in_executor(None,
+    copy_context().run, ...), so the span attached in on_chain_start is never
+    current in the run body. The body does see the child runnable config, whose
+    callback manager names the running run and holds this handler.
+    """
+    config = var_child_runnable_config.get()
+    callbacks = config.get("callbacks") if config else None
+    run_id = getattr(callbacks, "parent_run_id", None)
+
+    if run_id is None:
+        return None
+
+    for handler in getattr(callbacks, "handlers", []):
+        # Duck-typed so handlers survive a reload of this module.
+        get_run_body_context = getattr(handler, "_get_run_body_context", None)
+
+        if get_run_body_context is None:
+            continue
+
+        try:
+            run_context = get_run_body_context(
+                run_id, langfuse_client, include_run_span
+            )
+        except Exception as e:
+            langfuse_logger.debug("Skipping handler without run context: %s", e)
+            continue
+
+        if isinstance(run_context, context.Context):
+            return run_context
+
+    return None
 
 
 def _extract_raw_response(last_response: Any) -> Any:
