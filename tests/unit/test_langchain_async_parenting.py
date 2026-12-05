@@ -339,6 +339,55 @@ def test_sync_invoke_tree_is_unchanged(langfuse_memory_client, memory_exporter):
     ]
 
 
+def _explicit_child_graph(parent_holder):
+    def node(state):
+        with parent_holder["root"].start_as_current_observation(name="explicit"):
+            pass
+        return {"log": ["node"]}
+
+    return _single_node_graph(node)
+
+
+EXPLICIT_CHILD_TREE = sorted(
+    [
+        ("LangGraph", "root"),
+        ("explicit", "root"),
+        ("node", "LangGraph"),
+        ("root", None),
+    ],
+    key=str,
+)
+
+
+@pytest.mark.asyncio
+async def test_ainvoke_child_of_explicit_span_stays_under_that_span(
+    langfuse_memory_client, memory_exporter
+):
+    parent_holder = {}
+
+    with langfuse_memory_client.start_as_current_observation(name="root") as root:
+        parent_holder["root"] = root
+        await _explicit_child_graph(parent_holder).ainvoke(
+            {"log": []}, config={"callbacks": [CallbackHandler()]}
+        )
+
+    assert _trees(langfuse_memory_client, memory_exporter) == [EXPLICIT_CHILD_TREE]
+
+
+def test_sync_invoke_child_of_explicit_span_stays_under_that_span(
+    langfuse_memory_client, memory_exporter
+):
+    parent_holder = {}
+
+    with langfuse_memory_client.start_as_current_observation(name="root") as root:
+        parent_holder["root"] = root
+        _explicit_child_graph(parent_holder).invoke(
+            {"log": []}, config={"callbacks": [CallbackHandler()]}
+        )
+
+    assert _trees(langfuse_memory_client, memory_exporter) == [EXPLICIT_CHILD_TREE]
+
+
 # Non-regression: the run spans must never leak into the caller's context.
 
 
