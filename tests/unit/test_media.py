@@ -2,6 +2,7 @@ import base64
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+import httpx
 import pytest
 
 from langfuse._client.resource_manager import LangfuseResourceManager
@@ -136,7 +137,7 @@ def test_media_reference_fetch_uses_configured_httpx_client(monkeypatch):
     response.content = b"test-bytes"
     response.raise_for_status.return_value = None
     configured_httpx_client = Mock()
-    configured_httpx_client.get.return_value = response
+    configured_httpx_client.send.return_value = response
     httpx_get = Mock()
     monkeypatch.setattr("langfuse.media.httpx.get", httpx_get)
     monkeypatch.setattr(
@@ -152,9 +153,11 @@ def test_media_reference_fetch_uses_configured_httpx_client(monkeypatch):
     )
 
     assert reference.fetch_bytes(timeout=12.5) == b"test-bytes"
-    configured_httpx_client.get.assert_called_once_with(
-        "https://example.com/test.jpg", timeout=12.5
-    )
+    configured_httpx_client.send.assert_called_once()
+    request = configured_httpx_client.send.call_args.args[0]
+    assert request.method == "GET"
+    assert str(request.url) == "https://example.com/test.jpg"
+    assert request.extensions["timeout"]["read"] == 12.5
     httpx_get.assert_not_called()
 
 
@@ -163,7 +166,7 @@ def test_media_reference_fetch_uses_explicit_client(monkeypatch):
     response.content = b"explicit-bytes"
     response.raise_for_status.return_value = None
     explicit_client = Mock()
-    explicit_client.get.return_value = response
+    explicit_client.send.return_value = response
 
     singleton_client = Mock()
     httpx_get = Mock()
@@ -183,11 +186,12 @@ def test_media_reference_fetch_uses_explicit_client(monkeypatch):
     assert (
         reference.fetch_bytes(timeout=5.0, client=explicit_client) == b"explicit-bytes"
     )
-    explicit_client.get.assert_called_once_with(
-        "https://example.com/test.jpg", timeout=5.0
-    )
+    explicit_client.send.assert_called_once()
+    request = explicit_client.send.call_args.args[0]
+    assert str(request.url) == "https://example.com/test.jpg"
+    assert request.extensions["timeout"]["read"] == 5.0
     # Explicit client wins over the configured singleton and the default httpx.
-    singleton_client.get.assert_not_called()
+    singleton_client.send.assert_not_called()
     httpx_get.assert_not_called()
 
 
@@ -275,3 +279,26 @@ def test_init_with_urlsafe_base64_data_uri():
     assert media._source == "base64_data_uri"
     assert media._content_type == "application/octet-stream"
     assert media._content_bytes == original_bytes
+
+
+def test_media_reference_fetch_does_not_send_client_default_headers():
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, content=b"signed-bytes")
+
+    client = httpx.Client(
+        transport=httpx.MockTransport(handler),
+        headers={"Authorization": "Bearer gateway-token", "X-Tenant": "acme"},
+    )
+    reference = LangfuseMediaReference(
+        media_id="media-id",
+        content_type="image/jpeg",
+        url="https://bucket.s3.amazonaws.com/media?X-Amz-Signature=abc",
+    )
+
+    assert reference.fetch_bytes(client=client) == b"signed-bytes"
+    assert len(seen) == 1
+    assert "authorization" not in seen[0].headers
+    assert "x-tenant" not in seen[0].headers
