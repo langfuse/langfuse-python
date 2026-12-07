@@ -116,7 +116,9 @@ class LangfuseDecorator:
 
         Args:
             func (Optional[Callable]): The function to decorate. When used with parentheses @observe(), this will be None.
-            name (Optional[str]): Custom name for the created trace or span. If not provided, the function name is used.
+            name (Optional[str]): Name of the created observation. If not provided, the function name is used.
+                    It does not set the trace name, even on the root observation. To set the trace name,
+                    use `propagate_attributes(trace_name=...)` (see example below).
             as_type (Optional[Literal]): Set the observation type. Supported values:
                     "generation", "span", "agent", "tool", "chain", "retriever", "embedding", "evaluator", "guardrail".
                     Observation types are highlighted in the Langfuse UI for filtering and visualization.
@@ -157,6 +159,17 @@ class LangfuseDecorator:
                     messages=[{"role": "user", "content": query}]
                 )
                 return response.choices[0].message.content
+            ```
+
+            Setting the trace name (`name` only names the observation):
+            ```python
+            from langfuse import observe, propagate_attributes
+
+            @observe(name="handle-request")
+            def handle_request(query):
+                with propagate_attributes(trace_name="chat-request"):
+                    # Applies to the current span and all spans created inside
+                    return answer(query)
             ```
 
             Disabling input/output capture (e.g. for sensitive or large payloads):
