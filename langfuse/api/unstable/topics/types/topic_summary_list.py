@@ -10,7 +10,11 @@ from .topic_window import TopicWindow
 
 
 class TopicSummaryList(UniversalBaseModel):
-    window: TopicWindow
+    window: TopicWindow = pydantic.Field()
+    """
+    Window the query read.
+    """
+
     data: typing.List[TopicSummary]
     meta: TopicResultListMeta
 
