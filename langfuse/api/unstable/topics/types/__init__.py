@@ -14,13 +14,14 @@ if typing.TYPE_CHECKING:
     from .topic_facet import TopicFacet
     from .topic_facet_counts import TopicFacetCounts
     from .topic_facet_list import TopicFacetList
-    from .topic_facet_published_map import TopicFacetPublishedMap
     from .topic_facet_ref import TopicFacetRef
     from .topic_list import TopicList
+    from .topic_map import TopicMap
+    from .topic_map_facet import TopicMapFacet
+    from .topic_map_kind import TopicMapKind
+    from .topic_map_list import TopicMapList
     from .topic_result_list_meta import TopicResultListMeta
     from .topic_results_order_by import TopicResultsOrderBy
-    from .topic_rule import TopicRule
-    from .topic_rule_list import TopicRuleList
     from .topic_status_counts import TopicStatusCounts
     from .topic_summary import TopicSummary
     from .topic_summary_list import TopicSummaryList
@@ -37,13 +38,14 @@ _dynamic_imports: typing.Dict[str, str] = {
     "TopicFacet": ".topic_facet",
     "TopicFacetCounts": ".topic_facet_counts",
     "TopicFacetList": ".topic_facet_list",
-    "TopicFacetPublishedMap": ".topic_facet_published_map",
     "TopicFacetRef": ".topic_facet_ref",
     "TopicList": ".topic_list",
+    "TopicMap": ".topic_map",
+    "TopicMapFacet": ".topic_map_facet",
+    "TopicMapKind": ".topic_map_kind",
+    "TopicMapList": ".topic_map_list",
     "TopicResultListMeta": ".topic_result_list_meta",
     "TopicResultsOrderBy": ".topic_results_order_by",
-    "TopicRule": ".topic_rule",
-    "TopicRuleList": ".topic_rule_list",
     "TopicStatusCounts": ".topic_status_counts",
     "TopicSummary": ".topic_summary",
     "TopicSummaryList": ".topic_summary_list",
@@ -90,13 +92,14 @@ __all__ = [
     "TopicFacet",
     "TopicFacetCounts",
     "TopicFacetList",
-    "TopicFacetPublishedMap",
     "TopicFacetRef",
     "TopicList",
+    "TopicMap",
+    "TopicMapFacet",
+    "TopicMapKind",
+    "TopicMapList",
     "TopicResultListMeta",
     "TopicResultsOrderBy",
-    "TopicRule",
-    "TopicRuleList",
     "TopicStatusCounts",
     "TopicSummary",
     "TopicSummaryList",
