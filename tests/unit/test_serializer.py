@@ -8,6 +8,7 @@ from pathlib import Path
 from uuid import UUID
 
 import httpx
+import openai
 import pytest
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from pydantic import BaseModel, SecretBytes, SecretStr
@@ -656,6 +657,19 @@ def test_langfuse_client_and_runtime_objects_are_not_expanded(langfuse_memory_cl
         assert basic_auth not in encoded_processor
     finally:
         processor.shutdown()
+
+    # OpenAI clients keep the provider API key as a plain attribute
+    openai_key = "sk-test-openai-key"
+    with openai.OpenAI(api_key=openai_key) as openai_client:
+        assert serializer.encode(openai_client) == '"<OpenAI>"'
+        wrapped_openai = serializer.encode(_ItemWithClient("item-2", openai_client))
+        assert json.loads(wrapped_openai) == {"id": "item-2", "langfuse": "<OpenAI>"}
+        assert openai_key not in wrapped_openai
+
+    async_openai_client = openai.AsyncOpenAI(api_key=openai_key)
+    encoded_async_openai = serializer.encode(async_openai_client)
+    assert encoded_async_openai == '"<AsyncOpenAI>"'
+    assert openai_key not in encoded_async_openai
 
 
 def test_observe_does_not_leak_langfuse_secret_in_captured_input(

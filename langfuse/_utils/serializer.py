@@ -3,6 +3,7 @@
 import datetime as dt
 import enum
 import math
+import sys
 from asyncio import Queue
 from collections.abc import Sequence
 from dataclasses import asdict, is_dataclass
@@ -74,6 +75,21 @@ def _get_redacted_runtime_types() -> tuple[type[Any], ...]:
         httpx.AsyncClient,
     )
     return _REDACTED_RUNTIME_TYPES
+
+
+def _get_openai_client_types() -> tuple[type[Any], ...]:
+    """Return the OpenAI client types if the openai package is already imported.
+
+    OpenAI clients keep the provider API key as a plain attribute. A client can
+    only exist once openai is imported, so this never imports it.
+    """
+    openai = sys.modules.get("openai")
+    client_types = (
+        getattr(openai, "OpenAI", None),
+        getattr(openai, "AsyncOpenAI", None),
+    )
+
+    return tuple(t for t in client_types if isinstance(t, type))
 
 
 class EventSerializer(JSONEncoder):
@@ -225,8 +241,11 @@ class EventSerializer(JSONEncoder):
                 return [self.default(item) for item in obj]
 
             # Never expand SDK/HTTP runtime objects via __slots__/__dict__, as
-            # they hold credentials (secret_key, Basic Auth headers) and large internal state.
-            if isinstance(obj, _get_redacted_runtime_types()):
+            # they hold credentials (secret_key, Basic Auth headers, provider API
+            # keys) and large internal state.
+            if isinstance(obj, _get_redacted_runtime_types()) or isinstance(
+                obj, _get_openai_client_types()
+            ):
                 return f"<{type(obj).__name__}>"
 
             if hasattr(obj, "__slots__"):
