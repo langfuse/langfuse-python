@@ -23,7 +23,7 @@ from .evaluation_rule_string_object_filter_operator import (
 
 class EvaluationRuleFilter_Datetime(UniversalBaseModel):
     """
-    One filter condition used to decide whether a live-ingested observation should be evaluated.
+    One filter condition used to decide whether a live-ingested observation or trace should be evaluated.
 
     All filters must be satisfied for the rule to run. Experiment scope is expressed with filters rather than a separate target field:
     - `isExperimentItemRootSpan = true` limits execution to experiment item roots.
@@ -32,7 +32,7 @@ class EvaluationRuleFilter_Datetime(UniversalBaseModel):
     Pick the filter `type` first, as it determines the required fields and value shape. Use `key` only for object filters such as `metadata`.
 
     Operator quick reference by filter `type`:
-    - `string`: `"="`, `contains`, `does not contain`, `starts with`, `ends with`
+    - `string`: `"="`, `contains`, `does not contain`, `starts with`, `ends with`, `is not empty`
     - `number`: `"="`, `">"`, `"<"`, `">="`, `"<="`
     - `datetime`: `"="`, `">"`, `"<"`, `">="`, `"<="`
     - `stringOptions`: `any of`, `none of`
@@ -47,6 +47,10 @@ class EvaluationRuleFilter_Datetime(UniversalBaseModel):
     - `environment`: `stringOptions`
     - `level`: `stringOptions`, values `DEBUG`, `DEFAULT`, `WARNING`, `ERROR`
     - `version`: `string`
+    - `release`: `string`
+    - `statusMessage`: `string`
+    - `providedModelName`: `string`
+    - `promptName`: `string`
     - `traceName`: `stringOptions`
     - `userId`: `string`
     - `sessionId`: `string`
@@ -59,6 +63,15 @@ class EvaluationRuleFilter_Datetime(UniversalBaseModel):
     - `calledToolNames`: `arrayOptions`
     - `toolCalls`: `number`, the number of tool calls on the observation
     - `datasetId`: `stringOptions`. Use dataset `id` values from `GET /api/public/v2/datasets`, not dataset names.
+
+    Trace rules (`target=trace`) evaluate a whole trace when one of its observations satisfies every filter. They accept `traceName`, `userId`, `sessionId`, `tags`, `metadata`, `name`, `type`, `environment`, `version`, `release`, `level`, `statusMessage`, `providedModelName`, `promptName`, and `isRootObservation`, with these operators:
+    - `string`: `"="`, `contains`, `starts with`, `ends with`, `is not empty`
+    - `stringOptions`: `any of`
+    - `arrayOptions`: `any of`, `all of`
+    - `stringObject`: `"="`, `contains`, `starts with`, `ends with`, `is set`
+    - `boolean`: `"="`
+
+    Trace rules reject any other column, such as `parentObservationId`, `calledToolNames`, or `toolCalls`, and the negated operators `does not contain`, `none of`, `is not set`, and `"<>"`, with `400`.
 
     Examples
     --------
@@ -86,7 +99,7 @@ class EvaluationRuleFilter_Datetime(UniversalBaseModel):
 
 class EvaluationRuleFilter_String(UniversalBaseModel):
     """
-    One filter condition used to decide whether a live-ingested observation should be evaluated.
+    One filter condition used to decide whether a live-ingested observation or trace should be evaluated.
 
     All filters must be satisfied for the rule to run. Experiment scope is expressed with filters rather than a separate target field:
     - `isExperimentItemRootSpan = true` limits execution to experiment item roots.
@@ -95,7 +108,7 @@ class EvaluationRuleFilter_String(UniversalBaseModel):
     Pick the filter `type` first, as it determines the required fields and value shape. Use `key` only for object filters such as `metadata`.
 
     Operator quick reference by filter `type`:
-    - `string`: `"="`, `contains`, `does not contain`, `starts with`, `ends with`
+    - `string`: `"="`, `contains`, `does not contain`, `starts with`, `ends with`, `is not empty`
     - `number`: `"="`, `">"`, `"<"`, `">="`, `"<="`
     - `datetime`: `"="`, `">"`, `"<"`, `">="`, `"<="`
     - `stringOptions`: `any of`, `none of`
@@ -110,6 +123,10 @@ class EvaluationRuleFilter_String(UniversalBaseModel):
     - `environment`: `stringOptions`
     - `level`: `stringOptions`, values `DEBUG`, `DEFAULT`, `WARNING`, `ERROR`
     - `version`: `string`
+    - `release`: `string`
+    - `statusMessage`: `string`
+    - `providedModelName`: `string`
+    - `promptName`: `string`
     - `traceName`: `stringOptions`
     - `userId`: `string`
     - `sessionId`: `string`
@@ -122,6 +139,15 @@ class EvaluationRuleFilter_String(UniversalBaseModel):
     - `calledToolNames`: `arrayOptions`
     - `toolCalls`: `number`, the number of tool calls on the observation
     - `datasetId`: `stringOptions`. Use dataset `id` values from `GET /api/public/v2/datasets`, not dataset names.
+
+    Trace rules (`target=trace`) evaluate a whole trace when one of its observations satisfies every filter. They accept `traceName`, `userId`, `sessionId`, `tags`, `metadata`, `name`, `type`, `environment`, `version`, `release`, `level`, `statusMessage`, `providedModelName`, `promptName`, and `isRootObservation`, with these operators:
+    - `string`: `"="`, `contains`, `starts with`, `ends with`, `is not empty`
+    - `stringOptions`: `any of`
+    - `arrayOptions`: `any of`, `all of`
+    - `stringObject`: `"="`, `contains`, `starts with`, `ends with`, `is set`
+    - `boolean`: `"="`
+
+    Trace rules reject any other column, such as `parentObservationId`, `calledToolNames`, or `toolCalls`, and the negated operators `does not contain`, `none of`, `is not set`, and `"<>"`, with `400`.
 
     Examples
     --------
@@ -149,7 +175,7 @@ class EvaluationRuleFilter_String(UniversalBaseModel):
 
 class EvaluationRuleFilter_Number(UniversalBaseModel):
     """
-    One filter condition used to decide whether a live-ingested observation should be evaluated.
+    One filter condition used to decide whether a live-ingested observation or trace should be evaluated.
 
     All filters must be satisfied for the rule to run. Experiment scope is expressed with filters rather than a separate target field:
     - `isExperimentItemRootSpan = true` limits execution to experiment item roots.
@@ -158,7 +184,7 @@ class EvaluationRuleFilter_Number(UniversalBaseModel):
     Pick the filter `type` first, as it determines the required fields and value shape. Use `key` only for object filters such as `metadata`.
 
     Operator quick reference by filter `type`:
-    - `string`: `"="`, `contains`, `does not contain`, `starts with`, `ends with`
+    - `string`: `"="`, `contains`, `does not contain`, `starts with`, `ends with`, `is not empty`
     - `number`: `"="`, `">"`, `"<"`, `">="`, `"<="`
     - `datetime`: `"="`, `">"`, `"<"`, `">="`, `"<="`
     - `stringOptions`: `any of`, `none of`
@@ -173,6 +199,10 @@ class EvaluationRuleFilter_Number(UniversalBaseModel):
     - `environment`: `stringOptions`
     - `level`: `stringOptions`, values `DEBUG`, `DEFAULT`, `WARNING`, `ERROR`
     - `version`: `string`
+    - `release`: `string`
+    - `statusMessage`: `string`
+    - `providedModelName`: `string`
+    - `promptName`: `string`
     - `traceName`: `stringOptions`
     - `userId`: `string`
     - `sessionId`: `string`
@@ -185,6 +215,15 @@ class EvaluationRuleFilter_Number(UniversalBaseModel):
     - `calledToolNames`: `arrayOptions`
     - `toolCalls`: `number`, the number of tool calls on the observation
     - `datasetId`: `stringOptions`. Use dataset `id` values from `GET /api/public/v2/datasets`, not dataset names.
+
+    Trace rules (`target=trace`) evaluate a whole trace when one of its observations satisfies every filter. They accept `traceName`, `userId`, `sessionId`, `tags`, `metadata`, `name`, `type`, `environment`, `version`, `release`, `level`, `statusMessage`, `providedModelName`, `promptName`, and `isRootObservation`, with these operators:
+    - `string`: `"="`, `contains`, `starts with`, `ends with`, `is not empty`
+    - `stringOptions`: `any of`
+    - `arrayOptions`: `any of`, `all of`
+    - `stringObject`: `"="`, `contains`, `starts with`, `ends with`, `is set`
+    - `boolean`: `"="`
+
+    Trace rules reject any other column, such as `parentObservationId`, `calledToolNames`, or `toolCalls`, and the negated operators `does not contain`, `none of`, `is not set`, and `"<>"`, with `400`.
 
     Examples
     --------
@@ -212,7 +251,7 @@ class EvaluationRuleFilter_Number(UniversalBaseModel):
 
 class EvaluationRuleFilter_StringOptions(UniversalBaseModel):
     """
-    One filter condition used to decide whether a live-ingested observation should be evaluated.
+    One filter condition used to decide whether a live-ingested observation or trace should be evaluated.
 
     All filters must be satisfied for the rule to run. Experiment scope is expressed with filters rather than a separate target field:
     - `isExperimentItemRootSpan = true` limits execution to experiment item roots.
@@ -221,7 +260,7 @@ class EvaluationRuleFilter_StringOptions(UniversalBaseModel):
     Pick the filter `type` first, as it determines the required fields and value shape. Use `key` only for object filters such as `metadata`.
 
     Operator quick reference by filter `type`:
-    - `string`: `"="`, `contains`, `does not contain`, `starts with`, `ends with`
+    - `string`: `"="`, `contains`, `does not contain`, `starts with`, `ends with`, `is not empty`
     - `number`: `"="`, `">"`, `"<"`, `">="`, `"<="`
     - `datetime`: `"="`, `">"`, `"<"`, `">="`, `"<="`
     - `stringOptions`: `any of`, `none of`
@@ -236,6 +275,10 @@ class EvaluationRuleFilter_StringOptions(UniversalBaseModel):
     - `environment`: `stringOptions`
     - `level`: `stringOptions`, values `DEBUG`, `DEFAULT`, `WARNING`, `ERROR`
     - `version`: `string`
+    - `release`: `string`
+    - `statusMessage`: `string`
+    - `providedModelName`: `string`
+    - `promptName`: `string`
     - `traceName`: `stringOptions`
     - `userId`: `string`
     - `sessionId`: `string`
@@ -248,6 +291,15 @@ class EvaluationRuleFilter_StringOptions(UniversalBaseModel):
     - `calledToolNames`: `arrayOptions`
     - `toolCalls`: `number`, the number of tool calls on the observation
     - `datasetId`: `stringOptions`. Use dataset `id` values from `GET /api/public/v2/datasets`, not dataset names.
+
+    Trace rules (`target=trace`) evaluate a whole trace when one of its observations satisfies every filter. They accept `traceName`, `userId`, `sessionId`, `tags`, `metadata`, `name`, `type`, `environment`, `version`, `release`, `level`, `statusMessage`, `providedModelName`, `promptName`, and `isRootObservation`, with these operators:
+    - `string`: `"="`, `contains`, `starts with`, `ends with`, `is not empty`
+    - `stringOptions`: `any of`
+    - `arrayOptions`: `any of`, `all of`
+    - `stringObject`: `"="`, `contains`, `starts with`, `ends with`, `is set`
+    - `boolean`: `"="`
+
+    Trace rules reject any other column, such as `parentObservationId`, `calledToolNames`, or `toolCalls`, and the negated operators `does not contain`, `none of`, `is not set`, and `"<>"`, with `400`.
 
     Examples
     --------
@@ -275,7 +327,7 @@ class EvaluationRuleFilter_StringOptions(UniversalBaseModel):
 
 class EvaluationRuleFilter_CategoryOptions(UniversalBaseModel):
     """
-    One filter condition used to decide whether a live-ingested observation should be evaluated.
+    One filter condition used to decide whether a live-ingested observation or trace should be evaluated.
 
     All filters must be satisfied for the rule to run. Experiment scope is expressed with filters rather than a separate target field:
     - `isExperimentItemRootSpan = true` limits execution to experiment item roots.
@@ -284,7 +336,7 @@ class EvaluationRuleFilter_CategoryOptions(UniversalBaseModel):
     Pick the filter `type` first, as it determines the required fields and value shape. Use `key` only for object filters such as `metadata`.
 
     Operator quick reference by filter `type`:
-    - `string`: `"="`, `contains`, `does not contain`, `starts with`, `ends with`
+    - `string`: `"="`, `contains`, `does not contain`, `starts with`, `ends with`, `is not empty`
     - `number`: `"="`, `">"`, `"<"`, `">="`, `"<="`
     - `datetime`: `"="`, `">"`, `"<"`, `">="`, `"<="`
     - `stringOptions`: `any of`, `none of`
@@ -299,6 +351,10 @@ class EvaluationRuleFilter_CategoryOptions(UniversalBaseModel):
     - `environment`: `stringOptions`
     - `level`: `stringOptions`, values `DEBUG`, `DEFAULT`, `WARNING`, `ERROR`
     - `version`: `string`
+    - `release`: `string`
+    - `statusMessage`: `string`
+    - `providedModelName`: `string`
+    - `promptName`: `string`
     - `traceName`: `stringOptions`
     - `userId`: `string`
     - `sessionId`: `string`
@@ -311,6 +367,15 @@ class EvaluationRuleFilter_CategoryOptions(UniversalBaseModel):
     - `calledToolNames`: `arrayOptions`
     - `toolCalls`: `number`, the number of tool calls on the observation
     - `datasetId`: `stringOptions`. Use dataset `id` values from `GET /api/public/v2/datasets`, not dataset names.
+
+    Trace rules (`target=trace`) evaluate a whole trace when one of its observations satisfies every filter. They accept `traceName`, `userId`, `sessionId`, `tags`, `metadata`, `name`, `type`, `environment`, `version`, `release`, `level`, `statusMessage`, `providedModelName`, `promptName`, and `isRootObservation`, with these operators:
+    - `string`: `"="`, `contains`, `starts with`, `ends with`, `is not empty`
+    - `stringOptions`: `any of`
+    - `arrayOptions`: `any of`, `all of`
+    - `stringObject`: `"="`, `contains`, `starts with`, `ends with`, `is set`
+    - `boolean`: `"="`
+
+    Trace rules reject any other column, such as `parentObservationId`, `calledToolNames`, or `toolCalls`, and the negated operators `does not contain`, `none of`, `is not set`, and `"<>"`, with `400`.
 
     Examples
     --------
@@ -339,7 +404,7 @@ class EvaluationRuleFilter_CategoryOptions(UniversalBaseModel):
 
 class EvaluationRuleFilter_ArrayOptions(UniversalBaseModel):
     """
-    One filter condition used to decide whether a live-ingested observation should be evaluated.
+    One filter condition used to decide whether a live-ingested observation or trace should be evaluated.
 
     All filters must be satisfied for the rule to run. Experiment scope is expressed with filters rather than a separate target field:
     - `isExperimentItemRootSpan = true` limits execution to experiment item roots.
@@ -348,7 +413,7 @@ class EvaluationRuleFilter_ArrayOptions(UniversalBaseModel):
     Pick the filter `type` first, as it determines the required fields and value shape. Use `key` only for object filters such as `metadata`.
 
     Operator quick reference by filter `type`:
-    - `string`: `"="`, `contains`, `does not contain`, `starts with`, `ends with`
+    - `string`: `"="`, `contains`, `does not contain`, `starts with`, `ends with`, `is not empty`
     - `number`: `"="`, `">"`, `"<"`, `">="`, `"<="`
     - `datetime`: `"="`, `">"`, `"<"`, `">="`, `"<="`
     - `stringOptions`: `any of`, `none of`
@@ -363,6 +428,10 @@ class EvaluationRuleFilter_ArrayOptions(UniversalBaseModel):
     - `environment`: `stringOptions`
     - `level`: `stringOptions`, values `DEBUG`, `DEFAULT`, `WARNING`, `ERROR`
     - `version`: `string`
+    - `release`: `string`
+    - `statusMessage`: `string`
+    - `providedModelName`: `string`
+    - `promptName`: `string`
     - `traceName`: `stringOptions`
     - `userId`: `string`
     - `sessionId`: `string`
@@ -375,6 +444,15 @@ class EvaluationRuleFilter_ArrayOptions(UniversalBaseModel):
     - `calledToolNames`: `arrayOptions`
     - `toolCalls`: `number`, the number of tool calls on the observation
     - `datasetId`: `stringOptions`. Use dataset `id` values from `GET /api/public/v2/datasets`, not dataset names.
+
+    Trace rules (`target=trace`) evaluate a whole trace when one of its observations satisfies every filter. They accept `traceName`, `userId`, `sessionId`, `tags`, `metadata`, `name`, `type`, `environment`, `version`, `release`, `level`, `statusMessage`, `providedModelName`, `promptName`, and `isRootObservation`, with these operators:
+    - `string`: `"="`, `contains`, `starts with`, `ends with`, `is not empty`
+    - `stringOptions`: `any of`
+    - `arrayOptions`: `any of`, `all of`
+    - `stringObject`: `"="`, `contains`, `starts with`, `ends with`, `is set`
+    - `boolean`: `"="`
+
+    Trace rules reject any other column, such as `parentObservationId`, `calledToolNames`, or `toolCalls`, and the negated operators `does not contain`, `none of`, `is not set`, and `"<>"`, with `400`.
 
     Examples
     --------
@@ -402,7 +480,7 @@ class EvaluationRuleFilter_ArrayOptions(UniversalBaseModel):
 
 class EvaluationRuleFilter_StringObject(UniversalBaseModel):
     """
-    One filter condition used to decide whether a live-ingested observation should be evaluated.
+    One filter condition used to decide whether a live-ingested observation or trace should be evaluated.
 
     All filters must be satisfied for the rule to run. Experiment scope is expressed with filters rather than a separate target field:
     - `isExperimentItemRootSpan = true` limits execution to experiment item roots.
@@ -411,7 +489,7 @@ class EvaluationRuleFilter_StringObject(UniversalBaseModel):
     Pick the filter `type` first, as it determines the required fields and value shape. Use `key` only for object filters such as `metadata`.
 
     Operator quick reference by filter `type`:
-    - `string`: `"="`, `contains`, `does not contain`, `starts with`, `ends with`
+    - `string`: `"="`, `contains`, `does not contain`, `starts with`, `ends with`, `is not empty`
     - `number`: `"="`, `">"`, `"<"`, `">="`, `"<="`
     - `datetime`: `"="`, `">"`, `"<"`, `">="`, `"<="`
     - `stringOptions`: `any of`, `none of`
@@ -426,6 +504,10 @@ class EvaluationRuleFilter_StringObject(UniversalBaseModel):
     - `environment`: `stringOptions`
     - `level`: `stringOptions`, values `DEBUG`, `DEFAULT`, `WARNING`, `ERROR`
     - `version`: `string`
+    - `release`: `string`
+    - `statusMessage`: `string`
+    - `providedModelName`: `string`
+    - `promptName`: `string`
     - `traceName`: `stringOptions`
     - `userId`: `string`
     - `sessionId`: `string`
@@ -438,6 +520,15 @@ class EvaluationRuleFilter_StringObject(UniversalBaseModel):
     - `calledToolNames`: `arrayOptions`
     - `toolCalls`: `number`, the number of tool calls on the observation
     - `datasetId`: `stringOptions`. Use dataset `id` values from `GET /api/public/v2/datasets`, not dataset names.
+
+    Trace rules (`target=trace`) evaluate a whole trace when one of its observations satisfies every filter. They accept `traceName`, `userId`, `sessionId`, `tags`, `metadata`, `name`, `type`, `environment`, `version`, `release`, `level`, `statusMessage`, `providedModelName`, `promptName`, and `isRootObservation`, with these operators:
+    - `string`: `"="`, `contains`, `starts with`, `ends with`, `is not empty`
+    - `stringOptions`: `any of`
+    - `arrayOptions`: `any of`, `all of`
+    - `stringObject`: `"="`, `contains`, `starts with`, `ends with`, `is set`
+    - `boolean`: `"="`
+
+    Trace rules reject any other column, such as `parentObservationId`, `calledToolNames`, or `toolCalls`, and the negated operators `does not contain`, `none of`, `is not set`, and `"<>"`, with `400`.
 
     Examples
     --------
@@ -466,7 +557,7 @@ class EvaluationRuleFilter_StringObject(UniversalBaseModel):
 
 class EvaluationRuleFilter_NumberObject(UniversalBaseModel):
     """
-    One filter condition used to decide whether a live-ingested observation should be evaluated.
+    One filter condition used to decide whether a live-ingested observation or trace should be evaluated.
 
     All filters must be satisfied for the rule to run. Experiment scope is expressed with filters rather than a separate target field:
     - `isExperimentItemRootSpan = true` limits execution to experiment item roots.
@@ -475,7 +566,7 @@ class EvaluationRuleFilter_NumberObject(UniversalBaseModel):
     Pick the filter `type` first, as it determines the required fields and value shape. Use `key` only for object filters such as `metadata`.
 
     Operator quick reference by filter `type`:
-    - `string`: `"="`, `contains`, `does not contain`, `starts with`, `ends with`
+    - `string`: `"="`, `contains`, `does not contain`, `starts with`, `ends with`, `is not empty`
     - `number`: `"="`, `">"`, `"<"`, `">="`, `"<="`
     - `datetime`: `"="`, `">"`, `"<"`, `">="`, `"<="`
     - `stringOptions`: `any of`, `none of`
@@ -490,6 +581,10 @@ class EvaluationRuleFilter_NumberObject(UniversalBaseModel):
     - `environment`: `stringOptions`
     - `level`: `stringOptions`, values `DEBUG`, `DEFAULT`, `WARNING`, `ERROR`
     - `version`: `string`
+    - `release`: `string`
+    - `statusMessage`: `string`
+    - `providedModelName`: `string`
+    - `promptName`: `string`
     - `traceName`: `stringOptions`
     - `userId`: `string`
     - `sessionId`: `string`
@@ -502,6 +597,15 @@ class EvaluationRuleFilter_NumberObject(UniversalBaseModel):
     - `calledToolNames`: `arrayOptions`
     - `toolCalls`: `number`, the number of tool calls on the observation
     - `datasetId`: `stringOptions`. Use dataset `id` values from `GET /api/public/v2/datasets`, not dataset names.
+
+    Trace rules (`target=trace`) evaluate a whole trace when one of its observations satisfies every filter. They accept `traceName`, `userId`, `sessionId`, `tags`, `metadata`, `name`, `type`, `environment`, `version`, `release`, `level`, `statusMessage`, `providedModelName`, `promptName`, and `isRootObservation`, with these operators:
+    - `string`: `"="`, `contains`, `starts with`, `ends with`, `is not empty`
+    - `stringOptions`: `any of`
+    - `arrayOptions`: `any of`, `all of`
+    - `stringObject`: `"="`, `contains`, `starts with`, `ends with`, `is set`
+    - `boolean`: `"="`
+
+    Trace rules reject any other column, such as `parentObservationId`, `calledToolNames`, or `toolCalls`, and the negated operators `does not contain`, `none of`, `is not set`, and `"<>"`, with `400`.
 
     Examples
     --------
@@ -530,7 +634,7 @@ class EvaluationRuleFilter_NumberObject(UniversalBaseModel):
 
 class EvaluationRuleFilter_Boolean(UniversalBaseModel):
     """
-    One filter condition used to decide whether a live-ingested observation should be evaluated.
+    One filter condition used to decide whether a live-ingested observation or trace should be evaluated.
 
     All filters must be satisfied for the rule to run. Experiment scope is expressed with filters rather than a separate target field:
     - `isExperimentItemRootSpan = true` limits execution to experiment item roots.
@@ -539,7 +643,7 @@ class EvaluationRuleFilter_Boolean(UniversalBaseModel):
     Pick the filter `type` first, as it determines the required fields and value shape. Use `key` only for object filters such as `metadata`.
 
     Operator quick reference by filter `type`:
-    - `string`: `"="`, `contains`, `does not contain`, `starts with`, `ends with`
+    - `string`: `"="`, `contains`, `does not contain`, `starts with`, `ends with`, `is not empty`
     - `number`: `"="`, `">"`, `"<"`, `">="`, `"<="`
     - `datetime`: `"="`, `">"`, `"<"`, `">="`, `"<="`
     - `stringOptions`: `any of`, `none of`
@@ -554,6 +658,10 @@ class EvaluationRuleFilter_Boolean(UniversalBaseModel):
     - `environment`: `stringOptions`
     - `level`: `stringOptions`, values `DEBUG`, `DEFAULT`, `WARNING`, `ERROR`
     - `version`: `string`
+    - `release`: `string`
+    - `statusMessage`: `string`
+    - `providedModelName`: `string`
+    - `promptName`: `string`
     - `traceName`: `stringOptions`
     - `userId`: `string`
     - `sessionId`: `string`
@@ -566,6 +674,15 @@ class EvaluationRuleFilter_Boolean(UniversalBaseModel):
     - `calledToolNames`: `arrayOptions`
     - `toolCalls`: `number`, the number of tool calls on the observation
     - `datasetId`: `stringOptions`. Use dataset `id` values from `GET /api/public/v2/datasets`, not dataset names.
+
+    Trace rules (`target=trace`) evaluate a whole trace when one of its observations satisfies every filter. They accept `traceName`, `userId`, `sessionId`, `tags`, `metadata`, `name`, `type`, `environment`, `version`, `release`, `level`, `statusMessage`, `providedModelName`, `promptName`, and `isRootObservation`, with these operators:
+    - `string`: `"="`, `contains`, `starts with`, `ends with`, `is not empty`
+    - `stringOptions`: `any of`
+    - `arrayOptions`: `any of`, `all of`
+    - `stringObject`: `"="`, `contains`, `starts with`, `ends with`, `is set`
+    - `boolean`: `"="`
+
+    Trace rules reject any other column, such as `parentObservationId`, `calledToolNames`, or `toolCalls`, and the negated operators `does not contain`, `none of`, `is not set`, and `"<>"`, with `400`.
 
     Examples
     --------
@@ -593,7 +710,7 @@ class EvaluationRuleFilter_Boolean(UniversalBaseModel):
 
 class EvaluationRuleFilter_Null(UniversalBaseModel):
     """
-    One filter condition used to decide whether a live-ingested observation should be evaluated.
+    One filter condition used to decide whether a live-ingested observation or trace should be evaluated.
 
     All filters must be satisfied for the rule to run. Experiment scope is expressed with filters rather than a separate target field:
     - `isExperimentItemRootSpan = true` limits execution to experiment item roots.
@@ -602,7 +719,7 @@ class EvaluationRuleFilter_Null(UniversalBaseModel):
     Pick the filter `type` first, as it determines the required fields and value shape. Use `key` only for object filters such as `metadata`.
 
     Operator quick reference by filter `type`:
-    - `string`: `"="`, `contains`, `does not contain`, `starts with`, `ends with`
+    - `string`: `"="`, `contains`, `does not contain`, `starts with`, `ends with`, `is not empty`
     - `number`: `"="`, `">"`, `"<"`, `">="`, `"<="`
     - `datetime`: `"="`, `">"`, `"<"`, `">="`, `"<="`
     - `stringOptions`: `any of`, `none of`
@@ -617,6 +734,10 @@ class EvaluationRuleFilter_Null(UniversalBaseModel):
     - `environment`: `stringOptions`
     - `level`: `stringOptions`, values `DEBUG`, `DEFAULT`, `WARNING`, `ERROR`
     - `version`: `string`
+    - `release`: `string`
+    - `statusMessage`: `string`
+    - `providedModelName`: `string`
+    - `promptName`: `string`
     - `traceName`: `stringOptions`
     - `userId`: `string`
     - `sessionId`: `string`
@@ -629,6 +750,15 @@ class EvaluationRuleFilter_Null(UniversalBaseModel):
     - `calledToolNames`: `arrayOptions`
     - `toolCalls`: `number`, the number of tool calls on the observation
     - `datasetId`: `stringOptions`. Use dataset `id` values from `GET /api/public/v2/datasets`, not dataset names.
+
+    Trace rules (`target=trace`) evaluate a whole trace when one of its observations satisfies every filter. They accept `traceName`, `userId`, `sessionId`, `tags`, `metadata`, `name`, `type`, `environment`, `version`, `release`, `level`, `statusMessage`, `providedModelName`, `promptName`, and `isRootObservation`, with these operators:
+    - `string`: `"="`, `contains`, `starts with`, `ends with`, `is not empty`
+    - `stringOptions`: `any of`
+    - `arrayOptions`: `any of`, `all of`
+    - `stringObject`: `"="`, `contains`, `starts with`, `ends with`, `is set`
+    - `boolean`: `"="`
+
+    Trace rules reject any other column, such as `parentObservationId`, `calledToolNames`, or `toolCalls`, and the negated operators `does not contain`, `none of`, `is not set`, and `"<>"`, with `400`.
 
     Examples
     --------
