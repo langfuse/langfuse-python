@@ -13,6 +13,7 @@ class EvaluationRuleStringFilterOperator(enum.StrEnum):
     DOES_NOT_CONTAIN = "does not contain"
     STARTS_WITH = "starts with"
     ENDS_WITH = "ends with"
+    IS_NOT_EMPTY = "is not empty"
 
     def visit(
         self,
@@ -21,6 +22,7 @@ class EvaluationRuleStringFilterOperator(enum.StrEnum):
         does_not_contain: typing.Callable[[], T_Result],
         starts_with: typing.Callable[[], T_Result],
         ends_with: typing.Callable[[], T_Result],
+        is_not_empty: typing.Callable[[], T_Result],
     ) -> T_Result:
         if self is EvaluationRuleStringFilterOperator.EQUALS:
             return equals()
@@ -32,3 +34,5 @@ class EvaluationRuleStringFilterOperator(enum.StrEnum):
             return starts_with()
         if self is EvaluationRuleStringFilterOperator.ENDS_WITH:
             return ends_with()
+        if self is EvaluationRuleStringFilterOperator.IS_NOT_EMPTY:
+            return is_not_empty()
