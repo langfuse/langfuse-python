@@ -29,14 +29,14 @@ class UpdateEvaluationRuleRequest(UniversalBaseModel):
 
     sampling: typing.Optional[float] = pydantic.Field(default=None)
     """
-    New fraction of matching observations to evaluate. Omit to keep the current value.
+    New fraction of matching observations, or traces for trace rules, to evaluate. Omit to keep the current value.
     """
 
     filter: typing.Optional[typing.List[EvaluationRuleFilter]] = pydantic.Field(
         default=None
     )
     """
-    Complete replacement filter list. An empty list matches every incoming observation.
+    Complete replacement filter list. An empty list matches every incoming observation, or every trace for trace rules.
     """
 
     evaluator_assignments: typing_extensions.Annotated[
