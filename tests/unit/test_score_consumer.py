@@ -812,6 +812,8 @@ def test_create_score_payload_matches_request_model_serialization(client_factory
 @pytest.fixture
 def non_utc_local_timezone(monkeypatch):
     # Makes treating naive values as local time observable.
+    if not hasattr(time, "tzset"):
+        pytest.skip("time.tzset() is not available on Windows")
     monkeypatch.setenv("TZ", "America/New_York")
     time.tzset()
     yield
