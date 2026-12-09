@@ -1,4 +1,5 @@
 import subprocess
+import sys
 
 import pytest
 
@@ -32,7 +33,7 @@ for i in range(8):
 """
 
     process = subprocess.Popen(
-        ["python", "-c", python_code], stderr=subprocess.PIPE, text=True
+        [sys.executable, "-c", python_code], stderr=subprocess.PIPE, text=True
     )
 
     logs = ""
@@ -98,7 +99,7 @@ if __name__ == "__main__":
 """
 
     process = subprocess.Popen(
-        ["python", "-c", python_code], stderr=subprocess.PIPE, text=True
+        [sys.executable, "-c", python_code], stderr=subprocess.PIPE, text=True
     )
 
     logs = ""
