@@ -1,6 +1,8 @@
 import base64
 import json
+import sys
 import threading
+import types
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from enum import Enum
@@ -580,7 +582,9 @@ def test_dict_with_non_string_keys_is_serialized(input_obj, expected):
     assert result == expected
 
 
-def test_langfuse_client_and_runtime_objects_are_not_expanded(langfuse_memory_client):
+def test_langfuse_client_and_runtime_objects_are_not_expanded(
+    langfuse_memory_client, monkeypatch
+):
     secret = "test-secret-key"
     basic_auth = base64.b64encode(f"test-public-key:{secret}".encode("utf-8")).decode(
         "ascii"
@@ -670,6 +674,29 @@ def test_langfuse_client_and_runtime_objects_are_not_expanded(langfuse_memory_cl
     encoded_async_openai = serializer.encode(async_openai_client)
     assert encoded_async_openai == '"<AsyncOpenAI>"'
     assert openai_key not in encoded_async_openai
+
+    # Anthropic clients, Bedrock and Vertex included, keep their credentials the
+    # same way. anthropic is not a test dependency, and the serializer only looks
+    # the client types up in sys.modules, so a stand-in module is enough here.
+    anthropic_key = "sk-ant-test-anthropic-key"
+    anthropic_stub = types.ModuleType("anthropic")
+    anthropic_names = (
+        "Anthropic",
+        "AsyncAnthropic",
+        "AnthropicBedrock",
+        "AsyncAnthropicBedrock",
+        "AnthropicVertex",
+        "AsyncAnthropicVertex",
+    )
+    for name in anthropic_names:
+        setattr(anthropic_stub, name, type(name, (), {}))
+    monkeypatch.setitem(sys.modules, "anthropic", anthropic_stub)
+    for name in anthropic_names:
+        client = getattr(anthropic_stub, name)()
+        client.api_key = anthropic_key
+        wrapped = serializer.encode(_ItemWithClient("item-3", client))
+        assert json.loads(wrapped) == {"id": "item-3", "langfuse": f"<{name}>"}, name
+        assert anthropic_key not in wrapped, name
 
 
 def test_observe_does_not_leak_langfuse_secret_in_captured_input(

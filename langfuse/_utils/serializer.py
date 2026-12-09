@@ -77,19 +77,35 @@ def _get_redacted_runtime_types() -> tuple[type[Any], ...]:
     return _REDACTED_RUNTIME_TYPES
 
 
-def _get_openai_client_types() -> tuple[type[Any], ...]:
-    """Return the OpenAI client types if the openai package is already imported.
+_PROVIDER_CLIENT_TYPE_NAMES = {
+    "openai": ("OpenAI", "AsyncOpenAI"),
+    "anthropic": (
+        "Anthropic",
+        "AsyncAnthropic",
+        "AnthropicBedrock",
+        "AsyncAnthropicBedrock",
+        "AnthropicVertex",
+        "AsyncAnthropicVertex",
+    ),
+}
 
-    OpenAI clients keep the provider API key as a plain attribute. A client can
-    only exist once openai is imported, so this never imports it.
+
+def _get_provider_client_types() -> tuple[type[Any], ...]:
+    """Return the provider SDK client types whose packages are already imported.
+
+    These clients keep credentials (API keys, AWS secret keys, access tokens) as
+    plain attributes. A client can only exist once its package is imported, so
+    this never imports one.
     """
-    openai = sys.modules.get("openai")
-    client_types = (
-        getattr(openai, "OpenAI", None),
-        getattr(openai, "AsyncOpenAI", None),
-    )
+    client_types = []
+    for module_name, type_names in _PROVIDER_CLIENT_TYPE_NAMES.items():
+        module = sys.modules.get(module_name)
+        for type_name in type_names:
+            client_type = getattr(module, type_name, None)
+            if isinstance(client_type, type):
+                client_types.append(client_type)
 
-    return tuple(t for t in client_types if isinstance(t, type))
+    return tuple(client_types)
 
 
 class EventSerializer(JSONEncoder):
@@ -244,7 +260,7 @@ class EventSerializer(JSONEncoder):
             # they hold credentials (secret_key, Basic Auth headers, provider API
             # keys) and large internal state.
             if isinstance(obj, _get_redacted_runtime_types()) or isinstance(
-                obj, _get_openai_client_types()
+                obj, _get_provider_client_types()
             ):
                 return f"<{type(obj).__name__}>"
 
