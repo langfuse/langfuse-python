@@ -11,7 +11,7 @@ import pytest
 from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
 
-from langfuse import Langfuse
+from langfuse import Langfuse, LangfuseMedia
 from langfuse._client.get_client import get_client
 from langfuse._client.resource_manager import LangfuseResourceManager
 from langfuse._task_manager.media_manager import MediaManager
@@ -508,3 +508,165 @@ def test_flush_returns_after_repeated_shutdown(concurrent):
         media_queue.task_done()
 
     assert not hung
+
+
+def test_shutdown_evicts_instance_and_reconstructs_fresh_manager():
+    exported_a = []
+    exported_b = []
+
+    class RecordingExporter(SpanExporter):
+        def __init__(self, target):
+            self._target = target
+
+        def export(self, spans: Sequence[ReadableSpan]) -> SpanExportResult:
+            self._target.extend(spans)
+            return SpanExportResult.SUCCESS
+
+        def shutdown(self) -> None:
+            pass
+
+    client_a = Langfuse(
+        public_key="pk-evict-after-shutdown",
+        secret_key="sk-evict-after-shutdown",
+        span_exporter=RecordingExporter(exported_a),
+    )
+    rm_a = client_a._resources
+    assert rm_a is not None
+
+    client_a.shutdown()
+
+    assert "pk-evict-after-shutdown" not in LangfuseResourceManager._instances
+
+    client_b = Langfuse(
+        public_key="pk-evict-after-shutdown",
+        secret_key="sk-evict-after-shutdown",
+        span_exporter=RecordingExporter(exported_b),
+    )
+    rm_b = client_b._resources
+    assert rm_b is not None
+    assert rm_b is not rm_a
+    assert rm_b._shutdown is False
+    assert all(c.is_alive() for c in rm_b._score_consumers)
+    assert all(c.is_alive() for c in rm_b._media_upload_consumers)
+
+    with client_b.start_as_current_observation(name="after-reconstruct"):
+        pass
+
+    client_b.shutdown()
+
+    assert [s.name for s in exported_a] == []
+    assert [s.name for s in exported_b] == ["after-reconstruct"]
+
+
+def test_stale_client_media_after_shutdown_does_not_hang_flush_or_shutdown():
+    client_a = Langfuse(
+        public_key="pk-stale-media-shutdown",
+        secret_key="sk-stale-media-shutdown",
+        span_exporter=NoOpSpanExporter(),
+    )
+    client_b = Langfuse(
+        public_key="pk-stale-media-shutdown",
+        secret_key="sk-stale-media-shutdown",
+        span_exporter=NoOpSpanExporter(),
+    )
+    assert client_a._resources is client_b._resources
+    media_queue = client_b._resources._media_upload_queue
+
+    client_a.shutdown()
+
+    media = LangfuseMedia(content_bytes=b"hello", content_type="text/plain")
+    with client_b.start_as_current_observation(
+        name="stale-span", input={"file": media}
+    ):
+        pass
+    if client_b._resources.tracer_provider is not None:
+        client_b._resources.tracer_provider.force_flush()
+
+    client_b._resources._media_manager._process_media(
+        media=media,
+        trace_id="a" * 32,
+        observation_id="b" * 16,
+        field="input",
+    )
+
+    flush_thread = threading.Thread(target=client_b.flush, daemon=True)
+    flush_thread.start()
+    flush_thread.join(timeout=2)
+
+    shutdown_thread = threading.Thread(target=client_b.shutdown, daemon=True)
+    shutdown_thread.start()
+    shutdown_thread.join(timeout=2)
+
+    hung = [t for t in (flush_thread, shutdown_thread) if t.is_alive()]
+    unfinished = media_queue.unfinished_tasks
+
+    # Drain any leaked items so hung daemon threads and autouse reset() can exit.
+    while media_queue.unfinished_tasks:
+        media_queue.get_nowait()
+        media_queue.task_done()
+
+    assert unfinished == 0
+    assert not hung
+
+
+def test_media_manager_drops_uploads_after_signal_shutdown_and_recovers_on_reinitialize(
+    caplog,
+):
+    queue: Queue = Queue()
+    media_manager = MediaManager(
+        api_client=Mock(),
+        httpx_client=Mock(),
+        media_upload_queue=queue,
+    )
+    media = LangfuseMedia(content_bytes=b"payload", content_type="text/plain")
+
+    media_manager.signal_shutdown(count=1)
+
+    with caplog.at_level(logging.WARNING, logger="langfuse"):
+        media_manager._process_media(
+            media=media,
+            trace_id="a" * 32,
+            observation_id="b" * 16,
+            field="input",
+        )
+
+    assert queue.unfinished_tasks == 0
+    assert any("shut down" in record.getMessage() for record in caplog.records)
+
+    new_queue: Queue = Queue()
+    media_manager.reinitialize(
+        api_client=Mock(),
+        httpx_client=Mock(),
+        media_upload_queue=new_queue,
+    )
+    media_manager._process_media(
+        media=media,
+        trace_id="a" * 32,
+        observation_id="b" * 16,
+        field="input",
+    )
+
+    assert new_queue.unfinished_tasks == 1
+
+
+def test_reset_shuts_down_all_instances_safely():
+    client_a = Langfuse(
+        public_key="pk-reset-a",
+        secret_key="sk-reset-a",
+        span_exporter=NoOpSpanExporter(),
+    )
+    client_b = Langfuse(
+        public_key="pk-reset-b",
+        secret_key="sk-reset-b",
+        span_exporter=NoOpSpanExporter(),
+    )
+    rm_a = client_a._resources
+    rm_b = client_b._resources
+    assert rm_a is not None
+    assert rm_b is not None
+
+    LangfuseResourceManager.reset()
+
+    assert LangfuseResourceManager._instances == {}
+    assert all(not c.is_alive() for c in rm_a._score_consumers)
+    assert all(not c.is_alive() for c in rm_b._score_consumers)
