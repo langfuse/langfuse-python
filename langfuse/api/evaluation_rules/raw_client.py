@@ -38,6 +38,7 @@ from .types.evaluation_rule import EvaluationRule
 from .types.evaluation_rule_evaluator_assignment_input import (
     EvaluationRuleEvaluatorAssignmentInput,
 )
+from .types.evaluation_rule_target import EvaluationRuleTarget
 from .types.evaluation_rules_page import EvaluationRulesPage
 
 # this is used as the default value for optional parameters
@@ -54,6 +55,7 @@ class RawEvaluationRulesClient:
         name: str,
         enabled: bool,
         evaluator_assignments: typing.Sequence[EvaluationRuleEvaluatorAssignmentInput],
+        target: typing.Optional[EvaluationRuleTarget] = OMIT,
         sampling: typing.Optional[float] = OMIT,
         filter: typing.Optional[typing.Sequence[EvaluationRuleFilter]] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
@@ -61,15 +63,20 @@ class RawEvaluationRulesClient:
         """
         Create an evaluation rule using stable evaluator identifiers.
 
-        An evaluation rule defines **which** incoming observations should be evaluated and how prompt variables should be populated.
+        An evaluation rule defines **which** incoming observations or traces should be evaluated and how prompt variables should be populated.
 
         Key behavior:
         - rule names are not identifiers and do not need to be unique
         - rules always use the latest version of each associated evaluator
         - an enabled rule requires at least one evaluator assignment
-        - omit `sampling` to evaluate every matching observation
-        - omit `filter` to match every incoming observation
-        - `datasetId` is the public filter name for selecting experiment datasets
+        - omit `target` to create an observation rule; set `target=trace` to evaluate the messages of whole traces. The target cannot be changed later.
+        - omit `sampling` to evaluate every matching observation, or every matching trace for trace rules
+        - omit `filter` to match every incoming observation, or every trace for trace rules
+        - `datasetId` is the public filter name for selecting experiment datasets on observation rules
+
+        Trace rules accept only the trace filter columns and operators listed on `EvaluationRuleFilter`. Every `llm_as_judge` and `decision_model` assignment must read only `threads`, from the evaluator's default mapping or a rule-specific `variableMapping`; Langfuse does not fill one in. Observation rules reject `threads` mappings. Both are rejected with `400`.
+
+        Deployments that run `LANGFUSE_MIGRATION_V4_WRITE_MODE=legacy` do not write the events table that trace rules read, so creating a trace rule there returns `403`.
 
         Parameters
         ----------
@@ -82,11 +89,14 @@ class RawEvaluationRulesClient:
         evaluator_assignments : typing.Sequence[EvaluationRuleEvaluatorAssignmentInput]
             Evaluators to attach to this rule. Disabled rules may use an empty list as a draft.
 
+        target : typing.Optional[EvaluationRuleTarget]
+            What the rule evaluates. Omit this field to use the default of `observation`. `null` is not accepted. Cannot be changed after creation.
+
         sampling : typing.Optional[float]
-            Fraction of matching observations to evaluate. Omit this field to use the default of `1`, which evaluates every match. `null` is not accepted.
+            Fraction of matching observations, or traces for trace rules, to evaluate. Omit this field to use the default of `1`, which evaluates every match. `null` is not accepted.
 
         filter : typing.Optional[typing.Sequence[EvaluationRuleFilter]]
-            Conditions used to select observations. Defaults to an empty list, which matches every incoming observation.
+            Conditions used to select observations, or traces for trace rules. Defaults to an empty list, which matches every incoming observation, or every trace for trace rules.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -100,6 +110,7 @@ class RawEvaluationRulesClient:
             method="POST",
             json={
                 "name": name,
+                "target": target,
                 "enabled": enabled,
                 "sampling": sampling,
                 "filter": convert_and_respect_annotation_metadata(
@@ -287,12 +298,13 @@ class RawEvaluationRulesClient:
         *,
         limit: typing.Optional[int] = None,
         cursor: typing.Optional[str] = None,
+        target: typing.Optional[str] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> HttpResponse[EvaluationRulesPage]:
         """
         List evaluation rules in newest-first creation order.
 
-        This includes legacy trace and dataset rules so they can be inspected and migrated. Treat the cursor as opaque and return it unchanged.
+        This includes legacy rules, so they can be inspected and migrated. Use `target` to list one kind of rule. Treat the cursor as opaque and return it unchanged.
 
         Parameters
         ----------
@@ -301,6 +313,9 @@ class RawEvaluationRulesClient:
 
         cursor : typing.Optional[str]
             Opaque cursor returned by the previous page.
+
+        target : typing.Optional[str]
+            Return only rules with this `target`: `observation`, `trace`, `legacy_trace`, or `legacy_dataset`. Any other value is rejected with `400`. Omit to list every rule.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -315,6 +330,7 @@ class RawEvaluationRulesClient:
             params={
                 "limit": limit,
                 "cursor": cursor,
+                "target": target,
             },
             request_options=request_options,
         )
@@ -469,7 +485,7 @@ class RawEvaluationRulesClient:
         request_options: typing.Optional[RequestOptions] = None,
     ) -> HttpResponse[EvaluationRule]:
         """
-        Get one evaluation rule, including a legacy trace or dataset rule, by its stable identifier.
+        Get one evaluation rule, including a legacy rule, by its stable identifier.
 
         Parameters
         ----------
@@ -650,7 +666,9 @@ class RawEvaluationRulesClient:
 
         Provide only the fields to change. Providing `evaluatorAssignments` replaces the complete assignment list. Replacing the list with an empty array disables the rule. Setting `enabled=true` is rejected when the resulting assignment list is empty, including when both fields are sent in the same request.
 
-        Legacy trace and dataset rules follow the existing lifecycle restrictions: they can be deactivated with `enabled=false`, but their name, filters, sampling, and evaluator assignments cannot be changed.
+        A rule's `target` cannot be changed. Trace rules accept trace filter columns and only `threads` variable mappings; observation rules reject `threads` mappings. Both are rejected with `400`.
+
+        Legacy rules follow the existing lifecycle restrictions: they can be deactivated with `enabled=false`, but their name, filters, sampling, and evaluator assignments cannot be changed.
 
         Parameters
         ----------
@@ -664,10 +682,10 @@ class RawEvaluationRulesClient:
             New desired live-execution state.
 
         sampling : typing.Optional[float]
-            New fraction of matching observations to evaluate. Omit to keep the current value.
+            New fraction of matching observations, or traces for trace rules, to evaluate. Omit to keep the current value.
 
         filter : typing.Optional[typing.Sequence[EvaluationRuleFilter]]
-            Complete replacement filter list. An empty list matches every incoming observation.
+            Complete replacement filter list. An empty list matches every incoming observation, or every trace for trace rules.
 
         evaluator_assignments : typing.Optional[typing.Sequence[EvaluationRuleEvaluatorAssignmentInput]]
             Complete replacement assignment list. An empty list disables the rule.
@@ -877,7 +895,7 @@ class RawEvaluationRulesClient:
 
         This removes the live-ingestion rule only. It does not delete associated evaluators or scores already produced by them.
 
-        Legacy trace and dataset rules can also be deleted. Their evaluators and previously produced scores are preserved.
+        Legacy rules can also be deleted. Their evaluators and previously produced scores are preserved.
 
         Parameters
         ----------
@@ -1051,6 +1069,7 @@ class AsyncRawEvaluationRulesClient:
         name: str,
         enabled: bool,
         evaluator_assignments: typing.Sequence[EvaluationRuleEvaluatorAssignmentInput],
+        target: typing.Optional[EvaluationRuleTarget] = OMIT,
         sampling: typing.Optional[float] = OMIT,
         filter: typing.Optional[typing.Sequence[EvaluationRuleFilter]] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
@@ -1058,15 +1077,20 @@ class AsyncRawEvaluationRulesClient:
         """
         Create an evaluation rule using stable evaluator identifiers.
 
-        An evaluation rule defines **which** incoming observations should be evaluated and how prompt variables should be populated.
+        An evaluation rule defines **which** incoming observations or traces should be evaluated and how prompt variables should be populated.
 
         Key behavior:
         - rule names are not identifiers and do not need to be unique
         - rules always use the latest version of each associated evaluator
         - an enabled rule requires at least one evaluator assignment
-        - omit `sampling` to evaluate every matching observation
-        - omit `filter` to match every incoming observation
-        - `datasetId` is the public filter name for selecting experiment datasets
+        - omit `target` to create an observation rule; set `target=trace` to evaluate the messages of whole traces. The target cannot be changed later.
+        - omit `sampling` to evaluate every matching observation, or every matching trace for trace rules
+        - omit `filter` to match every incoming observation, or every trace for trace rules
+        - `datasetId` is the public filter name for selecting experiment datasets on observation rules
+
+        Trace rules accept only the trace filter columns and operators listed on `EvaluationRuleFilter`. Every `llm_as_judge` and `decision_model` assignment must read only `threads`, from the evaluator's default mapping or a rule-specific `variableMapping`; Langfuse does not fill one in. Observation rules reject `threads` mappings. Both are rejected with `400`.
+
+        Deployments that run `LANGFUSE_MIGRATION_V4_WRITE_MODE=legacy` do not write the events table that trace rules read, so creating a trace rule there returns `403`.
 
         Parameters
         ----------
@@ -1079,11 +1103,14 @@ class AsyncRawEvaluationRulesClient:
         evaluator_assignments : typing.Sequence[EvaluationRuleEvaluatorAssignmentInput]
             Evaluators to attach to this rule. Disabled rules may use an empty list as a draft.
 
+        target : typing.Optional[EvaluationRuleTarget]
+            What the rule evaluates. Omit this field to use the default of `observation`. `null` is not accepted. Cannot be changed after creation.
+
         sampling : typing.Optional[float]
-            Fraction of matching observations to evaluate. Omit this field to use the default of `1`, which evaluates every match. `null` is not accepted.
+            Fraction of matching observations, or traces for trace rules, to evaluate. Omit this field to use the default of `1`, which evaluates every match. `null` is not accepted.
 
         filter : typing.Optional[typing.Sequence[EvaluationRuleFilter]]
-            Conditions used to select observations. Defaults to an empty list, which matches every incoming observation.
+            Conditions used to select observations, or traces for trace rules. Defaults to an empty list, which matches every incoming observation, or every trace for trace rules.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -1097,6 +1124,7 @@ class AsyncRawEvaluationRulesClient:
             method="POST",
             json={
                 "name": name,
+                "target": target,
                 "enabled": enabled,
                 "sampling": sampling,
                 "filter": convert_and_respect_annotation_metadata(
@@ -1284,12 +1312,13 @@ class AsyncRawEvaluationRulesClient:
         *,
         limit: typing.Optional[int] = None,
         cursor: typing.Optional[str] = None,
+        target: typing.Optional[str] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> AsyncHttpResponse[EvaluationRulesPage]:
         """
         List evaluation rules in newest-first creation order.
 
-        This includes legacy trace and dataset rules so they can be inspected and migrated. Treat the cursor as opaque and return it unchanged.
+        This includes legacy rules, so they can be inspected and migrated. Use `target` to list one kind of rule. Treat the cursor as opaque and return it unchanged.
 
         Parameters
         ----------
@@ -1298,6 +1327,9 @@ class AsyncRawEvaluationRulesClient:
 
         cursor : typing.Optional[str]
             Opaque cursor returned by the previous page.
+
+        target : typing.Optional[str]
+            Return only rules with this `target`: `observation`, `trace`, `legacy_trace`, or `legacy_dataset`. Any other value is rejected with `400`. Omit to list every rule.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -1312,6 +1344,7 @@ class AsyncRawEvaluationRulesClient:
             params={
                 "limit": limit,
                 "cursor": cursor,
+                "target": target,
             },
             request_options=request_options,
         )
@@ -1466,7 +1499,7 @@ class AsyncRawEvaluationRulesClient:
         request_options: typing.Optional[RequestOptions] = None,
     ) -> AsyncHttpResponse[EvaluationRule]:
         """
-        Get one evaluation rule, including a legacy trace or dataset rule, by its stable identifier.
+        Get one evaluation rule, including a legacy rule, by its stable identifier.
 
         Parameters
         ----------
@@ -1647,7 +1680,9 @@ class AsyncRawEvaluationRulesClient:
 
         Provide only the fields to change. Providing `evaluatorAssignments` replaces the complete assignment list. Replacing the list with an empty array disables the rule. Setting `enabled=true` is rejected when the resulting assignment list is empty, including when both fields are sent in the same request.
 
-        Legacy trace and dataset rules follow the existing lifecycle restrictions: they can be deactivated with `enabled=false`, but their name, filters, sampling, and evaluator assignments cannot be changed.
+        A rule's `target` cannot be changed. Trace rules accept trace filter columns and only `threads` variable mappings; observation rules reject `threads` mappings. Both are rejected with `400`.
+
+        Legacy rules follow the existing lifecycle restrictions: they can be deactivated with `enabled=false`, but their name, filters, sampling, and evaluator assignments cannot be changed.
 
         Parameters
         ----------
@@ -1661,10 +1696,10 @@ class AsyncRawEvaluationRulesClient:
             New desired live-execution state.
 
         sampling : typing.Optional[float]
-            New fraction of matching observations to evaluate. Omit to keep the current value.
+            New fraction of matching observations, or traces for trace rules, to evaluate. Omit to keep the current value.
 
         filter : typing.Optional[typing.Sequence[EvaluationRuleFilter]]
-            Complete replacement filter list. An empty list matches every incoming observation.
+            Complete replacement filter list. An empty list matches every incoming observation, or every trace for trace rules.
 
         evaluator_assignments : typing.Optional[typing.Sequence[EvaluationRuleEvaluatorAssignmentInput]]
             Complete replacement assignment list. An empty list disables the rule.
@@ -1874,7 +1909,7 @@ class AsyncRawEvaluationRulesClient:
 
         This removes the live-ingestion rule only. It does not delete associated evaluators or scores already produced by them.
 
-        Legacy trace and dataset rules can also be deleted. Their evaluators and previously produced scores are preserved.
+        Legacy rules can also be deleted. Their evaluators and previously produced scores are preserved.
 
         Parameters
         ----------
