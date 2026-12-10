@@ -1,7 +1,8 @@
 import asyncio
 import contextvars
 import gc
-import sys
+import inspect
+import json
 from typing import Any, AsyncGenerator, Generator, cast
 
 import pytest
@@ -30,6 +31,28 @@ class SpanRecorder:
 
 def _finished_spans_by_name(memory_exporter: Any, name: str) -> list[Any]:
     return [span for span in memory_exporter.get_finished_spans() if span.name == name]
+
+
+@pytest.mark.asyncio
+async def test_capture_output_false_preserves_type_when_current_span_is_updated(
+    langfuse_memory_client: Any, memory_exporter: Any
+) -> None:
+    @observe(name="guardrail_check", as_type="guardrail", capture_output=False)
+    async def guardrail_check() -> bool:
+        langfuse_memory_client.update_current_span(output={"verdict": "manually set"})
+        return True
+
+    assert await guardrail_check() is True
+
+    langfuse_memory_client.flush()
+
+    guardrail_span = _finished_spans_by_name(memory_exporter, "guardrail_check")[0]
+    attributes = guardrail_span.attributes
+
+    assert attributes[LangfuseOtelSpanAttributes.OBSERVATION_TYPE] == "guardrail"
+    assert json.loads(attributes[LangfuseOtelSpanAttributes.OBSERVATION_OUTPUT]) == {
+        "verdict": "manually set"
+    }
 
 
 def test_sync_generator_preserves_context_without_output_capture(
@@ -71,7 +94,6 @@ def test_sync_generator_preserves_context_without_output_capture(
 
 
 @pytest.mark.asyncio
-@pytest.mark.skipif(sys.version_info < (3, 11), reason="requires python3.11 or higher")
 async def test_streaming_response_preserves_context_without_output_capture(
     langfuse_memory_client: Any, memory_exporter: Any
 ) -> None:
@@ -247,25 +269,54 @@ async def test_async_generator_wrapper_aclose_preserves_context() -> None:
     assert span.ended == 1
 
 
-@pytest.mark.asyncio
-async def test_async_generator_wrapper_fallback_preserves_context(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_sync_generator_wrapper_close_closes_generator_after_span_ended() -> None:
     marker = contextvars.ContextVar("marker", default="ambient")
     seen: list[str] = []
-    original_create_task = asyncio.create_task
 
-    def create_task_with_type_error(*args: Any, **kwargs: Any) -> asyncio.Task[Any]:
-        if "context" in kwargs:
-            raise TypeError("context argument unsupported")
+    def generator() -> Generator[str, None, None]:
+        try:
+            yield "item_0"
+            yield "item_1"
+        finally:
+            seen.append(marker.get())
 
-        return original_create_task(*args, **kwargs)
+    span = SpanRecorder()
+    context = contextvars.copy_context()
+    context.run(marker.set, "preserved")
+    wrapper = _ContextPreservedSyncGeneratorWrapper(
+        generator(),
+        context,
+        cast(Any, span),
+        False,
+        None,
+    )
 
-    monkeypatch.setattr(asyncio, "create_task", create_task_with_type_error)
+    assert next(wrapper) == "item_0"
+
+    # An error from __next__ that never resumed the generator ends the span.
+    with pytest.raises(RuntimeError):
+        context.run(lambda: next(wrapper))
+
+    assert span.ended == 1
+    assert seen == []
+
+    marker.set("ambient-now")
+    wrapper.close()
+
+    assert seen == ["preserved"]
+    assert span.ended == 1
+
+
+@pytest.mark.asyncio
+async def test_async_generator_wrapper_aclose_closes_generator_after_span_ended() -> (
+    None
+):
+    marker = contextvars.ContextVar("marker", default="ambient")
+    seen: list[str] = []
 
     async def generator() -> AsyncGenerator[str, None]:
         try:
-            yield marker.get()
+            yield "item_0"
             yield "item_1"
         finally:
             seen.append(marker.get())
@@ -281,13 +332,148 @@ async def test_async_generator_wrapper_fallback_preserves_context(
         None,
     )
 
-    assert await wrapper.__anext__() == "preserved"
-    marker.set("ambient-now")
+    assert await wrapper.__anext__() == "item_0"
 
+    # Span ends while the generator is still suspended.
+    wrapper._finalize_with_error(RuntimeError("ended early"))
+    assert span.ended == 1
+    assert seen == []
+
+    marker.set("ambient-now")
     await wrapper.aclose()
 
     assert seen == ["preserved"]
     assert span.ended == 1
+
+
+@pytest.mark.asyncio
+async def test_async_generator_wrapper_defers_span_end_for_unresumed_cancel() -> None:
+    marker = contextvars.ContextVar("marker", default="ambient")
+    seen: list[str] = []
+    cleanup_span_states: list[int] = []
+
+    async def generator() -> AsyncGenerator[str, None]:
+        try:
+            yield "item_0"
+            yield "item_1"
+        finally:
+            seen.append(marker.get())
+            cleanup_span_states.append(span.ended)
+            span.update(cleanup=True)
+
+    span = SpanRecorder()
+    context = contextvars.copy_context()
+    context.run(marker.set, "preserved")
+    raw = generator()
+    wrapper = _ContextPreservedAsyncGeneratorWrapper(
+        raw,
+        context,
+        cast(Any, span),
+        False,
+        None,
+    )
+
+    async def consume() -> None:
+        async for _ in wrapper:
+            await asyncio.sleep(0)
+
+    consumer = asyncio.create_task(consume())
+    for _ in range(4):
+        await asyncio.sleep(0)
+    # Cancel lands before the inner __anext__ task's first step.
+    asyncio.get_running_loop().call_soon(consumer.cancel)
+    with pytest.raises(asyncio.CancelledError):
+        await consumer
+
+    assert raw.ag_frame is not None  # still suspended, never resumed
+    # Span end is deferred so the generator's cleanup can still update it.
+    assert span.ended == 0
+
+    marker.set("ambient-now")
+    await wrapper.aclose()
+
+    assert raw.ag_frame is None  # closed
+    assert seen == ["preserved"]
+    assert cleanup_span_states == [0]
+    assert span.ended == 1
+    assert span.updates == [
+        {"cleanup": True},
+        {"level": "ERROR", "status_message": "CancelledError"},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_async_generator_wrapper_defers_unresumed_cancel_without_inspect_api(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Python < 3.12 has no inspect.getasyncgenstate; the fallback must still defer.
+    monkeypatch.delattr(inspect, "getasyncgenstate", raising=False)
+
+    seen: list[str] = []
+
+    async def generator() -> AsyncGenerator[str, None]:
+        try:
+            yield "item_0"
+            yield "item_1"
+        finally:
+            seen.append("closed")
+
+    span = SpanRecorder()
+    wrapper = _ContextPreservedAsyncGeneratorWrapper(
+        generator(),
+        contextvars.copy_context(),
+        cast(Any, span),
+        False,
+        None,
+    )
+
+    async def consume() -> None:
+        async for _ in wrapper:
+            await asyncio.sleep(0)
+
+    consumer = asyncio.create_task(consume())
+    for _ in range(4):
+        await asyncio.sleep(0)
+    asyncio.get_running_loop().call_soon(consumer.cancel)
+    with pytest.raises(asyncio.CancelledError):
+        await consumer
+
+    assert span.ended == 0
+
+    await wrapper.aclose()
+
+    assert seen == ["closed"]
+    assert span.ended == 1
+    assert span.updates[-1] == {
+        "level": "ERROR",
+        "status_message": "CancelledError",
+    }
+
+
+@pytest.mark.asyncio
+async def test_async_generator_wrapper_aclose_propagates_cleanup_type_error() -> None:
+    async def generator() -> AsyncGenerator[str, None]:
+        try:
+            yield "item_0"
+        finally:
+            raise TypeError("cleanup failed")
+
+    span = SpanRecorder()
+    wrapper = _ContextPreservedAsyncGeneratorWrapper(
+        generator(),
+        contextvars.copy_context(),
+        cast(Any, span),
+        False,
+        None,
+    )
+
+    assert await wrapper.__anext__() == "item_0"
+
+    with pytest.raises(TypeError, match="cleanup failed"):
+        await wrapper.aclose()
+
+    assert span.ended == 1
+    assert span.updates[-1] == {"level": "ERROR", "status_message": "cleanup failed"}
 
 
 @pytest.mark.asyncio
@@ -313,3 +499,27 @@ async def test_async_generator_wrapper_del_ends_span_when_abandoned() -> None:
 
     assert span.ended == 1
     assert span.updates == []
+
+
+@pytest.mark.asyncio
+async def test_observe_treats_legacy_marked_coroutine_function_as_async(
+    langfuse_memory_client: Any, memory_exporter: Any
+) -> None:
+    async def work() -> str:
+        await asyncio.sleep(0)
+        return "done"
+
+    def marked() -> Any:
+        return work()
+
+    # The marker asgiref's markcoroutinefunction sets on Python < 3.12.
+    cast(Any, marked)._is_coroutine = asyncio.coroutines._is_coroutine  # type: ignore[attr-defined]
+
+    observed = observe(name="marked")(marked)
+
+    assert await observed() == "done"
+
+    langfuse_memory_client.flush()
+
+    span = _finished_spans_by_name(memory_exporter, "marked")[0]
+    assert span.attributes[LangfuseOtelSpanAttributes.OBSERVATION_OUTPUT] == "done"

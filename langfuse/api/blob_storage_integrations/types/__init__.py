@@ -6,12 +6,18 @@ import typing
 from importlib import import_module
 
 if typing.TYPE_CHECKING:
+    from .blob_storage_export_field_group import BlobStorageExportFieldGroup
     from .blob_storage_export_frequency import BlobStorageExportFrequency
     from .blob_storage_export_mode import BlobStorageExportMode
+    from .blob_storage_export_source import BlobStorageExportSource
+    from .blob_storage_integration_auth_type import BlobStorageIntegrationAuthType
     from .blob_storage_integration_deletion_response import (
         BlobStorageIntegrationDeletionResponse,
     )
     from .blob_storage_integration_file_type import BlobStorageIntegrationFileType
+    from .blob_storage_integration_file_type_response import (
+        BlobStorageIntegrationFileTypeResponse,
+    )
     from .blob_storage_integration_response import BlobStorageIntegrationResponse
     from .blob_storage_integration_status_response import (
         BlobStorageIntegrationStatusResponse,
@@ -23,10 +29,14 @@ if typing.TYPE_CHECKING:
         CreateBlobStorageIntegrationRequest,
     )
 _dynamic_imports: typing.Dict[str, str] = {
+    "BlobStorageExportFieldGroup": ".blob_storage_export_field_group",
     "BlobStorageExportFrequency": ".blob_storage_export_frequency",
     "BlobStorageExportMode": ".blob_storage_export_mode",
+    "BlobStorageExportSource": ".blob_storage_export_source",
+    "BlobStorageIntegrationAuthType": ".blob_storage_integration_auth_type",
     "BlobStorageIntegrationDeletionResponse": ".blob_storage_integration_deletion_response",
     "BlobStorageIntegrationFileType": ".blob_storage_integration_file_type",
+    "BlobStorageIntegrationFileTypeResponse": ".blob_storage_integration_file_type_response",
     "BlobStorageIntegrationResponse": ".blob_storage_integration_response",
     "BlobStorageIntegrationStatusResponse": ".blob_storage_integration_status_response",
     "BlobStorageIntegrationType": ".blob_storage_integration_type",
@@ -64,10 +74,14 @@ def __dir__():
 
 
 __all__ = [
+    "BlobStorageExportFieldGroup",
     "BlobStorageExportFrequency",
     "BlobStorageExportMode",
+    "BlobStorageExportSource",
+    "BlobStorageIntegrationAuthType",
     "BlobStorageIntegrationDeletionResponse",
     "BlobStorageIntegrationFileType",
+    "BlobStorageIntegrationFileTypeResponse",
     "BlobStorageIntegrationResponse",
     "BlobStorageIntegrationStatusResponse",
     "BlobStorageIntegrationType",

@@ -15,8 +15,11 @@ from ..core.http_response import AsyncHttpResponse, HttpResponse
 from ..core.jsonable_encoder import jsonable_encoder
 from ..core.pydantic_utilities import parse_obj_as
 from ..core.request_options import RequestOptions
+from .types.blob_storage_export_field_group import BlobStorageExportFieldGroup
 from .types.blob_storage_export_frequency import BlobStorageExportFrequency
 from .types.blob_storage_export_mode import BlobStorageExportMode
+from .types.blob_storage_export_source import BlobStorageExportSource
+from .types.blob_storage_integration_auth_type import BlobStorageIntegrationAuthType
 from .types.blob_storage_integration_deletion_response import (
     BlobStorageIntegrationDeletionResponse,
 )
@@ -147,11 +150,17 @@ class RawBlobStorageIntegrationsClient:
         file_type: BlobStorageIntegrationFileType,
         export_mode: BlobStorageExportMode,
         endpoint: typing.Optional[str] = OMIT,
+        auth_type: typing.Optional[BlobStorageIntegrationAuthType] = OMIT,
+        role_arn: typing.Optional[str] = OMIT,
         access_key_id: typing.Optional[str] = OMIT,
         secret_access_key: typing.Optional[str] = OMIT,
         prefix: typing.Optional[str] = OMIT,
         export_start_date: typing.Optional[dt.datetime] = OMIT,
         compressed: typing.Optional[bool] = OMIT,
+        export_source: typing.Optional[BlobStorageExportSource] = OMIT,
+        export_field_groups: typing.Optional[
+            typing.Sequence[BlobStorageExportFieldGroup]
+        ] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> HttpResponse[BlobStorageIntegrationResponse]:
         """
@@ -165,10 +174,10 @@ class RawBlobStorageIntegrationsClient:
         type : BlobStorageIntegrationType
 
         bucket_name : str
-            Name of the storage bucket. For AZURE_BLOB_STORAGE, must be a valid Azure container name (3-63 chars, lowercase letters, numbers, and hyphens only, must start and end with a letter or number, no consecutive hyphens).
+            Name of the storage bucket. For AZURE_BLOB_STORAGE, must be a valid Azure container name (3-63 chars, lowercase letters, numbers, and hyphens only, must start and end with a letter or number, no consecutive hyphens). For GOOGLE_CLOUD_STORAGE with default credentials, the bucket must be listed in `LANGFUSE_BLOB_STORAGE_GCS_ALLOWED_BUCKETS`.
 
         region : str
-            Storage region
+            Storage region used by S3-compatible clients (AWS, GCS, Cloudflare R2, MinIO, Azure location IDs such as eastus, OCI). Leading and trailing whitespace is removed. The remaining value must be 1-63 letters, numbers, or hyphens, and cannot start or end with a hyphen. Examples: us-east-1, europe-west1, eastus, auto. Not used by GOOGLE_CLOUD_STORAGE; pass auto.
 
         export_frequency : BlobStorageExportFrequency
 
@@ -183,22 +192,44 @@ class RawBlobStorageIntegrationsClient:
         export_mode : BlobStorageExportMode
 
         endpoint : typing.Optional[str]
-            Custom endpoint URL (required for S3_COMPATIBLE type)
+            Custom endpoint URL (required for S3_COMPATIBLE type). Ignored for GOOGLE_CLOUD_STORAGE.
+
+        auth_type : typing.Optional[BlobStorageIntegrationAuthType]
+            Authentication method. `ROLE_ARN` requires type `S3`, a concrete AWS region (not `auto`), and `roleArn`; `accessKeyId` and `secretAccessKey` must then be omitted, and `endpoint` and `forcePathStyle` are ignored. When omitted, `ROLE_ARN` applies to type `S3` if the request sends `roleArn` or the integration already uses `ROLE_ARN`, unless the request sends `accessKeyId` or `secretAccessKey`; otherwise `ACCESS_KEYS` applies.
+
+            The external ID is generated on the first save that uses `ROLE_ARN` and stays the same afterwards. That save stores the integration with `enabled: false`, because the trust policy cannot reference the new ID yet. Add the trust policy for `crossAccountRoleArn` with the returned `externalId` to your role, then update the integration with `enabled: true`.
+
+        role_arn : typing.Optional[str]
+            ARN of the IAM role in your AWS account that Langfuse assumes when `authType` is `ROLE_ARN`, e.g. `arn:aws:iam::123456789012:role/langfuse-export`. When omitted on update, the stored role ARN is kept.
 
         access_key_id : typing.Optional[str]
-            Access key ID for authentication
+            Access key ID for authentication. Not used for GOOGLE_CLOUD_STORAGE or when `authType` is `ROLE_ARN`.
 
         secret_access_key : typing.Optional[str]
-            Secret access key for authentication (will be encrypted when stored)
+            Secret access key for authentication (will be encrypted when stored). When omitted on update, the stored secret is kept, unless the type changes between GOOGLE_CLOUD_STORAGE and another type.
+
+            For GOOGLE_CLOUD_STORAGE, a GCP service account JSON key. On self-hosted deployments, pass `__GCS_DEFAULT_CREDENTIALS__` instead to use the deployment's Application Default Credentials; the bucket must then be listed in `LANGFUSE_BLOB_STORAGE_GCS_ALLOWED_BUCKETS`. Default credentials are not available on Langfuse Cloud.
 
         prefix : typing.Optional[str]
             Path prefix for exported files (must end with forward slash if provided)
 
         export_start_date : typing.Optional[dt.datetime]
-            Custom start date for exports (required when exportMode is FROM_CUSTOM_DATE)
+            Custom start date for exports (required when exportMode is FROM_CUSTOM_DATE). Must not be in the future (27 h tolerance for timezone differences).
 
         compressed : typing.Optional[bool]
             Enable gzip compression for exported files (.csv.gz, .json.gz, .jsonl.gz). Defaults to true.
+
+        export_source : typing.Optional[BlobStorageExportSource]
+            Data to export. When omitted on update, the existing value is preserved. When omitted on create, the default is `OBSERVATIONS_V2` on Langfuse Cloud, and on self-hosted deployments `LEGACY_TRACES_OBSERVATIONS` — or `OBSERVATIONS_V2` where the deployment no longer populates the legacy tables. The default is never a source the deployment cannot serve. Required when `exportFieldGroups` is provided.
+
+            **Cloud-only project deprecation gate (effective 2026-05-20):** For projects created on or after 2026-05-20 on Langfuse Cloud, `LEGACY_TRACES_OBSERVATIONS` and `LEGACY_TRACES_AND_ENRICHED_OBSERVATIONS` are rejected with HTTP 400. Use `OBSERVATIONS_V2` for all new integrations. Self-hosted deployments are unaffected.
+
+            **Cloud-only integration deprecation gate (effective 2026-06-22):** On Langfuse Cloud, legacy export sources are only accepted for blob storage integrations created before 2026-06-22, regardless of project age. Requests that would create a new integration with `LEGACY_TRACES_OBSERVATIONS` or `LEGACY_TRACES_AND_ENRICHED_OBSERVATIONS` are rejected with HTTP 400. Use `OBSERVATIONS_V2` instead. Self-hosted deployments are unaffected.
+
+        export_field_groups : typing.Optional[typing.Sequence[BlobStorageExportFieldGroup]]
+            Field groups to include in each exported observation and score row. Applies to all export sources; must include the observation `core` group if provided. Core score columns are always exported; score groups add columns on top. When omitted on create, all observation groups are selected and no score groups. When omitted on update, the existing value is preserved.
+
+            `exportFieldGroups` requires `exportSource` to be provided in the same request.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -216,6 +247,8 @@ class RawBlobStorageIntegrationsClient:
                 "bucketName": bucket_name,
                 "endpoint": endpoint,
                 "region": region,
+                "authType": auth_type,
+                "roleArn": role_arn,
                 "accessKeyId": access_key_id,
                 "secretAccessKey": secret_access_key,
                 "prefix": prefix,
@@ -226,6 +259,8 @@ class RawBlobStorageIntegrationsClient:
                 "exportMode": export_mode,
                 "exportStartDate": export_start_date,
                 "compressed": compressed,
+                "exportSource": export_source,
+                "exportFieldGroups": export_field_groups,
             },
             request_options=request_options,
             omit=OMIT,
@@ -624,11 +659,17 @@ class AsyncRawBlobStorageIntegrationsClient:
         file_type: BlobStorageIntegrationFileType,
         export_mode: BlobStorageExportMode,
         endpoint: typing.Optional[str] = OMIT,
+        auth_type: typing.Optional[BlobStorageIntegrationAuthType] = OMIT,
+        role_arn: typing.Optional[str] = OMIT,
         access_key_id: typing.Optional[str] = OMIT,
         secret_access_key: typing.Optional[str] = OMIT,
         prefix: typing.Optional[str] = OMIT,
         export_start_date: typing.Optional[dt.datetime] = OMIT,
         compressed: typing.Optional[bool] = OMIT,
+        export_source: typing.Optional[BlobStorageExportSource] = OMIT,
+        export_field_groups: typing.Optional[
+            typing.Sequence[BlobStorageExportFieldGroup]
+        ] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> AsyncHttpResponse[BlobStorageIntegrationResponse]:
         """
@@ -642,10 +683,10 @@ class AsyncRawBlobStorageIntegrationsClient:
         type : BlobStorageIntegrationType
 
         bucket_name : str
-            Name of the storage bucket. For AZURE_BLOB_STORAGE, must be a valid Azure container name (3-63 chars, lowercase letters, numbers, and hyphens only, must start and end with a letter or number, no consecutive hyphens).
+            Name of the storage bucket. For AZURE_BLOB_STORAGE, must be a valid Azure container name (3-63 chars, lowercase letters, numbers, and hyphens only, must start and end with a letter or number, no consecutive hyphens). For GOOGLE_CLOUD_STORAGE with default credentials, the bucket must be listed in `LANGFUSE_BLOB_STORAGE_GCS_ALLOWED_BUCKETS`.
 
         region : str
-            Storage region
+            Storage region used by S3-compatible clients (AWS, GCS, Cloudflare R2, MinIO, Azure location IDs such as eastus, OCI). Leading and trailing whitespace is removed. The remaining value must be 1-63 letters, numbers, or hyphens, and cannot start or end with a hyphen. Examples: us-east-1, europe-west1, eastus, auto. Not used by GOOGLE_CLOUD_STORAGE; pass auto.
 
         export_frequency : BlobStorageExportFrequency
 
@@ -660,22 +701,44 @@ class AsyncRawBlobStorageIntegrationsClient:
         export_mode : BlobStorageExportMode
 
         endpoint : typing.Optional[str]
-            Custom endpoint URL (required for S3_COMPATIBLE type)
+            Custom endpoint URL (required for S3_COMPATIBLE type). Ignored for GOOGLE_CLOUD_STORAGE.
+
+        auth_type : typing.Optional[BlobStorageIntegrationAuthType]
+            Authentication method. `ROLE_ARN` requires type `S3`, a concrete AWS region (not `auto`), and `roleArn`; `accessKeyId` and `secretAccessKey` must then be omitted, and `endpoint` and `forcePathStyle` are ignored. When omitted, `ROLE_ARN` applies to type `S3` if the request sends `roleArn` or the integration already uses `ROLE_ARN`, unless the request sends `accessKeyId` or `secretAccessKey`; otherwise `ACCESS_KEYS` applies.
+
+            The external ID is generated on the first save that uses `ROLE_ARN` and stays the same afterwards. That save stores the integration with `enabled: false`, because the trust policy cannot reference the new ID yet. Add the trust policy for `crossAccountRoleArn` with the returned `externalId` to your role, then update the integration with `enabled: true`.
+
+        role_arn : typing.Optional[str]
+            ARN of the IAM role in your AWS account that Langfuse assumes when `authType` is `ROLE_ARN`, e.g. `arn:aws:iam::123456789012:role/langfuse-export`. When omitted on update, the stored role ARN is kept.
 
         access_key_id : typing.Optional[str]
-            Access key ID for authentication
+            Access key ID for authentication. Not used for GOOGLE_CLOUD_STORAGE or when `authType` is `ROLE_ARN`.
 
         secret_access_key : typing.Optional[str]
-            Secret access key for authentication (will be encrypted when stored)
+            Secret access key for authentication (will be encrypted when stored). When omitted on update, the stored secret is kept, unless the type changes between GOOGLE_CLOUD_STORAGE and another type.
+
+            For GOOGLE_CLOUD_STORAGE, a GCP service account JSON key. On self-hosted deployments, pass `__GCS_DEFAULT_CREDENTIALS__` instead to use the deployment's Application Default Credentials; the bucket must then be listed in `LANGFUSE_BLOB_STORAGE_GCS_ALLOWED_BUCKETS`. Default credentials are not available on Langfuse Cloud.
 
         prefix : typing.Optional[str]
             Path prefix for exported files (must end with forward slash if provided)
 
         export_start_date : typing.Optional[dt.datetime]
-            Custom start date for exports (required when exportMode is FROM_CUSTOM_DATE)
+            Custom start date for exports (required when exportMode is FROM_CUSTOM_DATE). Must not be in the future (27 h tolerance for timezone differences).
 
         compressed : typing.Optional[bool]
             Enable gzip compression for exported files (.csv.gz, .json.gz, .jsonl.gz). Defaults to true.
+
+        export_source : typing.Optional[BlobStorageExportSource]
+            Data to export. When omitted on update, the existing value is preserved. When omitted on create, the default is `OBSERVATIONS_V2` on Langfuse Cloud, and on self-hosted deployments `LEGACY_TRACES_OBSERVATIONS` — or `OBSERVATIONS_V2` where the deployment no longer populates the legacy tables. The default is never a source the deployment cannot serve. Required when `exportFieldGroups` is provided.
+
+            **Cloud-only project deprecation gate (effective 2026-05-20):** For projects created on or after 2026-05-20 on Langfuse Cloud, `LEGACY_TRACES_OBSERVATIONS` and `LEGACY_TRACES_AND_ENRICHED_OBSERVATIONS` are rejected with HTTP 400. Use `OBSERVATIONS_V2` for all new integrations. Self-hosted deployments are unaffected.
+
+            **Cloud-only integration deprecation gate (effective 2026-06-22):** On Langfuse Cloud, legacy export sources are only accepted for blob storage integrations created before 2026-06-22, regardless of project age. Requests that would create a new integration with `LEGACY_TRACES_OBSERVATIONS` or `LEGACY_TRACES_AND_ENRICHED_OBSERVATIONS` are rejected with HTTP 400. Use `OBSERVATIONS_V2` instead. Self-hosted deployments are unaffected.
+
+        export_field_groups : typing.Optional[typing.Sequence[BlobStorageExportFieldGroup]]
+            Field groups to include in each exported observation and score row. Applies to all export sources; must include the observation `core` group if provided. Core score columns are always exported; score groups add columns on top. When omitted on create, all observation groups are selected and no score groups. When omitted on update, the existing value is preserved.
+
+            `exportFieldGroups` requires `exportSource` to be provided in the same request.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -693,6 +756,8 @@ class AsyncRawBlobStorageIntegrationsClient:
                 "bucketName": bucket_name,
                 "endpoint": endpoint,
                 "region": region,
+                "authType": auth_type,
+                "roleArn": role_arn,
                 "accessKeyId": access_key_id,
                 "secretAccessKey": secret_access_key,
                 "prefix": prefix,
@@ -703,6 +768,8 @@ class AsyncRawBlobStorageIntegrationsClient:
                 "exportMode": export_mode,
                 "exportStartDate": export_start_date,
                 "compressed": compressed,
+                "exportSource": export_source,
+                "exportFieldGroups": export_field_groups,
             },
             request_options=request_options,
             omit=OMIT,

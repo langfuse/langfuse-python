@@ -7,11 +7,8 @@ from importlib import import_module
 
 if typing.TYPE_CHECKING:
     from .base_score import BaseScore
-    from .base_score_v1 import BaseScoreV1
     from .boolean_score import BooleanScore
-    from .boolean_score_v1 import BooleanScoreV1
     from .categorical_score import CategoricalScore
-    from .categorical_score_v1 import CategoricalScoreV1
     from .comment import Comment
     from .comment_object_type import CommentObjectType
     from .config_category import ConfigCategory
@@ -19,24 +16,29 @@ if typing.TYPE_CHECKING:
     from .create_score_value import CreateScoreValue
     from .dataset import Dataset
     from .dataset_item import DatasetItem
-    from .dataset_run import DatasetRun
-    from .dataset_run_item import DatasetRunItem
-    from .dataset_run_with_items import DatasetRunWithItems
+    from .dataset_item_media_reference import DatasetItemMediaReference
+    from .dataset_item_media_reference_field import DatasetItemMediaReferenceField
+    from .dataset_item_media_reference_media import DatasetItemMediaReferenceMedia
     from .dataset_status import DatasetStatus
+    from .deprecation import Deprecation
     from .map_value import MapValue
     from .model import Model
     from .model_price import ModelPrice
+    from .model_scope import ModelScope
     from .model_usage_unit import ModelUsageUnit
     from .numeric_score import NumericScore
-    from .numeric_score_v1 import NumericScoreV1
-    from .observation import Observation
     from .observation_level import ObservationLevel
     from .observation_v2 import ObservationV2
-    from .observations_view import ObservationsView
+    from .open_ai_usage import OpenAiUsage
     from .pricing_tier import PricingTier
+    from .pricing_tier_attribute_condition import PricingTierAttributeCondition
+    from .pricing_tier_attribute_source import PricingTierAttributeSource
     from .pricing_tier_condition import PricingTierCondition
+    from .pricing_tier_condition_input import PricingTierConditionInput
     from .pricing_tier_input import PricingTierInput
     from .pricing_tier_operator import PricingTierOperator
+    from .pricing_tier_usage_condition import PricingTierUsageCondition
+    from .pricing_tier_usage_condition_input import PricingTierUsageConditionInput
     from .score import (
         Score,
         Score_Boolean,
@@ -49,28 +51,12 @@ if typing.TYPE_CHECKING:
     from .score_config_data_type import ScoreConfigDataType
     from .score_data_type import ScoreDataType
     from .score_source import ScoreSource
-    from .score_v1 import (
-        ScoreV1,
-        ScoreV1_Boolean,
-        ScoreV1_Categorical,
-        ScoreV1_Numeric,
-        ScoreV1_Text,
-    )
-    from .session import Session
-    from .session_with_traces import SessionWithTraces
     from .text_score import TextScore
-    from .text_score_v1 import TextScoreV1
-    from .trace import Trace
-    from .trace_with_details import TraceWithDetails
-    from .trace_with_full_details import TraceWithFullDetails
     from .usage import Usage
 _dynamic_imports: typing.Dict[str, str] = {
     "BaseScore": ".base_score",
-    "BaseScoreV1": ".base_score_v1",
     "BooleanScore": ".boolean_score",
-    "BooleanScoreV1": ".boolean_score_v1",
     "CategoricalScore": ".categorical_score",
-    "CategoricalScoreV1": ".categorical_score_v1",
     "Comment": ".comment",
     "CommentObjectType": ".comment_object_type",
     "ConfigCategory": ".config_category",
@@ -78,46 +64,40 @@ _dynamic_imports: typing.Dict[str, str] = {
     "CreateScoreValue": ".create_score_value",
     "Dataset": ".dataset",
     "DatasetItem": ".dataset_item",
-    "DatasetRun": ".dataset_run",
-    "DatasetRunItem": ".dataset_run_item",
-    "DatasetRunWithItems": ".dataset_run_with_items",
+    "DatasetItemMediaReference": ".dataset_item_media_reference",
+    "DatasetItemMediaReferenceField": ".dataset_item_media_reference_field",
+    "DatasetItemMediaReferenceMedia": ".dataset_item_media_reference_media",
     "DatasetStatus": ".dataset_status",
+    "Deprecation": ".deprecation",
     "MapValue": ".map_value",
     "Model": ".model",
     "ModelPrice": ".model_price",
+    "ModelScope": ".model_scope",
     "ModelUsageUnit": ".model_usage_unit",
     "NumericScore": ".numeric_score",
-    "NumericScoreV1": ".numeric_score_v1",
-    "Observation": ".observation",
     "ObservationLevel": ".observation_level",
     "ObservationV2": ".observation_v2",
-    "ObservationsView": ".observations_view",
+    "OpenAiUsage": ".open_ai_usage",
     "PricingTier": ".pricing_tier",
+    "PricingTierAttributeCondition": ".pricing_tier_attribute_condition",
+    "PricingTierAttributeSource": ".pricing_tier_attribute_source",
     "PricingTierCondition": ".pricing_tier_condition",
+    "PricingTierConditionInput": ".pricing_tier_condition_input",
     "PricingTierInput": ".pricing_tier_input",
     "PricingTierOperator": ".pricing_tier_operator",
+    "PricingTierUsageCondition": ".pricing_tier_usage_condition",
+    "PricingTierUsageConditionInput": ".pricing_tier_usage_condition_input",
     "Score": ".score",
     "ScoreConfig": ".score_config",
     "ScoreConfigDataType": ".score_config_data_type",
     "ScoreDataType": ".score_data_type",
     "ScoreSource": ".score_source",
-    "ScoreV1": ".score_v1",
-    "ScoreV1_Boolean": ".score_v1",
-    "ScoreV1_Categorical": ".score_v1",
-    "ScoreV1_Numeric": ".score_v1",
-    "ScoreV1_Text": ".score_v1",
     "Score_Boolean": ".score",
     "Score_Categorical": ".score",
     "Score_Correction": ".score",
     "Score_Numeric": ".score",
     "Score_Text": ".score",
-    "Session": ".session",
-    "SessionWithTraces": ".session_with_traces",
     "TextScore": ".text_score",
-    "TextScoreV1": ".text_score_v1",
-    "Trace": ".trace",
-    "TraceWithDetails": ".trace_with_details",
-    "TraceWithFullDetails": ".trace_with_full_details",
     "Usage": ".usage",
 }
 
@@ -151,11 +131,8 @@ def __dir__():
 
 __all__ = [
     "BaseScore",
-    "BaseScoreV1",
     "BooleanScore",
-    "BooleanScoreV1",
     "CategoricalScore",
-    "CategoricalScoreV1",
     "Comment",
     "CommentObjectType",
     "ConfigCategory",
@@ -163,45 +140,39 @@ __all__ = [
     "CreateScoreValue",
     "Dataset",
     "DatasetItem",
-    "DatasetRun",
-    "DatasetRunItem",
-    "DatasetRunWithItems",
+    "DatasetItemMediaReference",
+    "DatasetItemMediaReferenceField",
+    "DatasetItemMediaReferenceMedia",
     "DatasetStatus",
+    "Deprecation",
     "MapValue",
     "Model",
     "ModelPrice",
+    "ModelScope",
     "ModelUsageUnit",
     "NumericScore",
-    "NumericScoreV1",
-    "Observation",
     "ObservationLevel",
     "ObservationV2",
-    "ObservationsView",
+    "OpenAiUsage",
     "PricingTier",
+    "PricingTierAttributeCondition",
+    "PricingTierAttributeSource",
     "PricingTierCondition",
+    "PricingTierConditionInput",
     "PricingTierInput",
     "PricingTierOperator",
+    "PricingTierUsageCondition",
+    "PricingTierUsageConditionInput",
     "Score",
     "ScoreConfig",
     "ScoreConfigDataType",
     "ScoreDataType",
     "ScoreSource",
-    "ScoreV1",
-    "ScoreV1_Boolean",
-    "ScoreV1_Categorical",
-    "ScoreV1_Numeric",
-    "ScoreV1_Text",
     "Score_Boolean",
     "Score_Categorical",
     "Score_Correction",
     "Score_Numeric",
     "Score_Text",
-    "Session",
-    "SessionWithTraces",
     "TextScore",
-    "TextScoreV1",
-    "Trace",
-    "TraceWithDetails",
-    "TraceWithFullDetails",
     "Usage",
 ]

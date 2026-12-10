@@ -7,9 +7,14 @@ import pydantic
 import typing_extensions
 from ...core.pydantic_utilities import UniversalBaseModel
 from ...core.serialization import FieldMetadata
+from .blob_storage_export_field_group import BlobStorageExportFieldGroup
 from .blob_storage_export_frequency import BlobStorageExportFrequency
 from .blob_storage_export_mode import BlobStorageExportMode
-from .blob_storage_integration_file_type import BlobStorageIntegrationFileType
+from .blob_storage_export_source import BlobStorageExportSource
+from .blob_storage_integration_auth_type import BlobStorageIntegrationAuthType
+from .blob_storage_integration_file_type_response import (
+    BlobStorageIntegrationFileTypeResponse,
+)
 from .blob_storage_integration_type import BlobStorageIntegrationType
 
 
@@ -20,9 +25,33 @@ class BlobStorageIntegrationResponse(UniversalBaseModel):
     bucket_name: typing_extensions.Annotated[str, FieldMetadata(alias="bucketName")]
     endpoint: typing.Optional[str] = None
     region: str
+    auth_type: typing_extensions.Annotated[
+        BlobStorageIntegrationAuthType, FieldMetadata(alias="authType")
+    ]
     access_key_id: typing_extensions.Annotated[
         typing.Optional[str], FieldMetadata(alias="accessKeyId")
     ] = None
+    role_arn: typing_extensions.Annotated[
+        typing.Optional[str], FieldMetadata(alias="roleArn")
+    ] = pydantic.Field(default=None)
+    """
+    IAM role Langfuse assumes. May be set while `authType` is `ACCESS_KEYS` if the integration used `ROLE_ARN` before.
+    """
+
+    external_id: typing_extensions.Annotated[
+        typing.Optional[str], FieldMetadata(alias="externalId")
+    ] = pydantic.Field(default=None)
+    """
+    External ID Langfuse passes when assuming `roleArn`. Require it in the role's trust policy with an `sts:ExternalId` condition. Null until the integration first uses `ROLE_ARN`.
+    """
+
+    cross_account_role_arn: typing_extensions.Annotated[
+        typing.Optional[str], FieldMetadata(alias="crossAccountRoleArn")
+    ] = pydantic.Field(default=None)
+    """
+    Langfuse role that must be trusted by `roleArn`. Null when the deployment does not support IAM role auth or the organization is not on an Enterprise plan.
+    """
+
     prefix: str
     export_frequency: typing_extensions.Annotated[
         BlobStorageExportFrequency, FieldMetadata(alias="exportFrequency")
@@ -32,7 +61,7 @@ class BlobStorageIntegrationResponse(UniversalBaseModel):
         bool, FieldMetadata(alias="forcePathStyle")
     ]
     file_type: typing_extensions.Annotated[
-        BlobStorageIntegrationFileType, FieldMetadata(alias="fileType")
+        BlobStorageIntegrationFileTypeResponse, FieldMetadata(alias="fileType")
     ]
     export_mode: typing_extensions.Annotated[
         BlobStorageExportMode, FieldMetadata(alias="exportMode")
@@ -41,6 +70,17 @@ class BlobStorageIntegrationResponse(UniversalBaseModel):
         typing.Optional[dt.datetime], FieldMetadata(alias="exportStartDate")
     ] = None
     compressed: bool
+    export_source: typing_extensions.Annotated[
+        BlobStorageExportSource, FieldMetadata(alias="exportSource")
+    ]
+    export_field_groups: typing_extensions.Annotated[
+        typing.Optional[typing.List[BlobStorageExportFieldGroup]],
+        FieldMetadata(alias="exportFieldGroups"),
+    ] = pydantic.Field(default=None)
+    """
+    Field groups included in each exported observation and score row. An empty list is treated as all observation groups and no score groups during export. Core score columns are always exported.
+    """
+
     next_sync_at: typing_extensions.Annotated[
         typing.Optional[dt.datetime], FieldMetadata(alias="nextSyncAt")
     ] = None

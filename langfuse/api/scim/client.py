@@ -9,8 +9,13 @@ from .types.empty_response import EmptyResponse
 from .types.resource_types_response import ResourceTypesResponse
 from .types.schemas_response import SchemasResponse
 from .types.scim_email import ScimEmail
+from .types.scim_group import ScimGroup
+from .types.scim_group_member_reference import ScimGroupMemberReference
+from .types.scim_groups_list_response import ScimGroupsListResponse
 from .types.scim_name import ScimName
+from .types.scim_patch_operation import ScimPatchOperation
 from .types.scim_user import ScimUser
+from .types.scim_user_summary import ScimUserSummary
 from .types.scim_users_list_response import ScimUsersListResponse
 from .types.service_provider_config import ServiceProviderConfig
 
@@ -210,7 +215,7 @@ class ScimClient:
             Whether the user is active
 
         password : typing.Optional[str]
-            Initial password for the user
+            Ignored. Accepted only for compatibility with identity providers that always send a password on user creation (Okta sends a placeholder value even when password sync is disabled). No credential is created for the user; provisioned users authenticate via SSO or set a password themselves through the password reset flow.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -318,6 +323,454 @@ class ScimClient:
         """
         _response = self._raw_client.delete_user(
             user_id, request_options=request_options
+        )
+        return _response.data
+
+    def replace_user(
+        self,
+        user_id: str,
+        *,
+        schemas: typing.Sequence[str],
+        active: typing.Optional[bool] = OMIT,
+        roles: typing.Optional[typing.Sequence[str]] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> ScimUserSummary:
+        """
+        Replace a user's organization membership (requires organization-scoped API key). `active: true` adds the user to the organization, `active: false` removes them. When `roles` is set, the first valid role is applied to the membership; when it is omitted, an existing membership keeps its role and a new one gets the `NONE` role. A request that sends `roles` without `active` updates the role of an existing member. Other user attributes are ignored.
+
+        Parameters
+        ----------
+        user_id : str
+
+        schemas : typing.Sequence[str]
+            Must include `urn:ietf:params:scim:schemas:core:2.0:User`
+
+        active : typing.Optional[bool]
+            Whether the user should be a member of the organization
+
+        roles : typing.Optional[typing.Sequence[str]]
+            Organization role to apply. Only the first entry is used. One of OWNER, ADMIN, MEMBER, VIEWER, NONE, AI_GATEWAY.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ScimUserSummary
+
+        Examples
+        --------
+        from langfuse import LangfuseAPI
+
+        client = LangfuseAPI(
+            x_langfuse_sdk_name="YOUR_X_LANGFUSE_SDK_NAME",
+            x_langfuse_sdk_version="YOUR_X_LANGFUSE_SDK_VERSION",
+            x_langfuse_public_key="YOUR_X_LANGFUSE_PUBLIC_KEY",
+            username="YOUR_USERNAME",
+            password="YOUR_PASSWORD",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.scim.replace_user(
+            user_id="userId",
+            schemas=["schemas", "schemas"],
+        )
+        """
+        _response = self._raw_client.replace_user(
+            user_id,
+            schemas=schemas,
+            active=active,
+            roles=roles,
+            request_options=request_options,
+        )
+        return _response.data
+
+    def patch_user(
+        self,
+        user_id: str,
+        *,
+        schemas: typing.Sequence[str],
+        operations: typing.Sequence[ScimPatchOperation],
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> ScimUser:
+        """
+        Update a user's organization membership with a SCIM PatchOp (requires organization-scoped API key). Only `replace` operations whose value sets `active` are supported: `active: true` adds the user to the organization with the `NONE` role if they are not a member yet, `active: false` removes them.
+
+        Parameters
+        ----------
+        user_id : str
+
+        schemas : typing.Sequence[str]
+            Must include `urn:ietf:params:scim:api:messages:2.0:PatchOp`
+
+        operations : typing.Sequence[ScimPatchOperation]
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ScimUser
+
+        Examples
+        --------
+        from langfuse import LangfuseAPI
+        from langfuse.scim import ScimPatchOperation
+
+        client = LangfuseAPI(
+            x_langfuse_sdk_name="YOUR_X_LANGFUSE_SDK_NAME",
+            x_langfuse_sdk_version="YOUR_X_LANGFUSE_SDK_VERSION",
+            x_langfuse_public_key="YOUR_X_LANGFUSE_PUBLIC_KEY",
+            username="YOUR_USERNAME",
+            password="YOUR_PASSWORD",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.scim.patch_user(
+            user_id="userId",
+            schemas=["schemas", "schemas"],
+            operations=[
+                ScimPatchOperation(
+                    op="op",
+                ),
+                ScimPatchOperation(
+                    op="op",
+                ),
+            ],
+        )
+        """
+        _response = self._raw_client.patch_user(
+            user_id,
+            schemas=schemas,
+            operations=operations,
+            request_options=request_options,
+        )
+        return _response.data
+
+    def list_groups(
+        self,
+        *,
+        filter: typing.Optional[str] = None,
+        start_index: typing.Optional[int] = None,
+        count: typing.Optional[int] = None,
+        excluded_attributes: typing.Optional[str] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> ScimGroupsListResponse:
+        """
+        List groups in the organization (requires organization-scoped API key)
+
+        Parameters
+        ----------
+        filter : typing.Optional[str]
+            Filter expression. Supported are `displayName eq "value"` and `externalId eq "value"`.
+
+        start_index : typing.Optional[int]
+            1-based index of the first result to return (default 1)
+
+        count : typing.Optional[int]
+            Maximum number of results to return (default and maximum 100)
+
+        excluded_attributes : typing.Optional[str]
+            Comma-separated attributes to leave out of the response. Pass `members` to omit group members.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ScimGroupsListResponse
+
+        Examples
+        --------
+        from langfuse import LangfuseAPI
+
+        client = LangfuseAPI(
+            x_langfuse_sdk_name="YOUR_X_LANGFUSE_SDK_NAME",
+            x_langfuse_sdk_version="YOUR_X_LANGFUSE_SDK_VERSION",
+            x_langfuse_public_key="YOUR_X_LANGFUSE_PUBLIC_KEY",
+            username="YOUR_USERNAME",
+            password="YOUR_PASSWORD",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.scim.list_groups()
+        """
+        _response = self._raw_client.list_groups(
+            filter=filter,
+            start_index=start_index,
+            count=count,
+            excluded_attributes=excluded_attributes,
+            request_options=request_options,
+        )
+        return _response.data
+
+    def create_group(
+        self,
+        *,
+        display_name: str,
+        schemas: typing.Optional[typing.Sequence[str]] = OMIT,
+        external_id: typing.Optional[str] = OMIT,
+        members: typing.Optional[typing.Sequence[ScimGroupMemberReference]] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> ScimGroup:
+        """
+        Create a group in the organization (requires organization-scoped API key)
+
+        Parameters
+        ----------
+        display_name : str
+
+        schemas : typing.Optional[typing.Sequence[str]]
+
+        external_id : typing.Optional[str]
+            Identifier of the group in the identity provider. Unique within the organization.
+
+        members : typing.Optional[typing.Sequence[ScimGroupMemberReference]]
+            Users to add to the group. Each user must be a member of the organization.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ScimGroup
+
+        Examples
+        --------
+        from langfuse import LangfuseAPI
+
+        client = LangfuseAPI(
+            x_langfuse_sdk_name="YOUR_X_LANGFUSE_SDK_NAME",
+            x_langfuse_sdk_version="YOUR_X_LANGFUSE_SDK_VERSION",
+            x_langfuse_public_key="YOUR_X_LANGFUSE_PUBLIC_KEY",
+            username="YOUR_USERNAME",
+            password="YOUR_PASSWORD",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.scim.create_group(
+            display_name="displayName",
+        )
+        """
+        _response = self._raw_client.create_group(
+            display_name=display_name,
+            schemas=schemas,
+            external_id=external_id,
+            members=members,
+            request_options=request_options,
+        )
+        return _response.data
+
+    def get_group(
+        self,
+        group_id: str,
+        *,
+        excluded_attributes: typing.Optional[str] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> ScimGroup:
+        """
+        Get a specific group by ID (requires organization-scoped API key)
+
+        Parameters
+        ----------
+        group_id : str
+
+        excluded_attributes : typing.Optional[str]
+            Comma-separated attributes to leave out of the response. Pass `members` to omit group members.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ScimGroup
+
+        Examples
+        --------
+        from langfuse import LangfuseAPI
+
+        client = LangfuseAPI(
+            x_langfuse_sdk_name="YOUR_X_LANGFUSE_SDK_NAME",
+            x_langfuse_sdk_version="YOUR_X_LANGFUSE_SDK_VERSION",
+            x_langfuse_public_key="YOUR_X_LANGFUSE_PUBLIC_KEY",
+            username="YOUR_USERNAME",
+            password="YOUR_PASSWORD",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.scim.get_group(
+            group_id="groupId",
+        )
+        """
+        _response = self._raw_client.get_group(
+            group_id,
+            excluded_attributes=excluded_attributes,
+            request_options=request_options,
+        )
+        return _response.data
+
+    def replace_group(
+        self,
+        group_id: str,
+        *,
+        display_name: str,
+        excluded_attributes: typing.Optional[str] = None,
+        schemas: typing.Optional[typing.Sequence[str]] = OMIT,
+        external_id: typing.Optional[str] = OMIT,
+        members: typing.Optional[typing.Sequence[ScimGroupMemberReference]] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> ScimGroup:
+        """
+        Replace a group's display name, external ID and members (requires organization-scoped API key). Members not listed are removed from the group.
+
+        Parameters
+        ----------
+        group_id : str
+
+        display_name : str
+
+        excluded_attributes : typing.Optional[str]
+            Comma-separated attributes to leave out of the response. Pass `members` to omit group members.
+
+        schemas : typing.Optional[typing.Sequence[str]]
+
+        external_id : typing.Optional[str]
+            Identifier of the group in the identity provider. Unique within the organization.
+
+        members : typing.Optional[typing.Sequence[ScimGroupMemberReference]]
+            Users to add to the group. Each user must be a member of the organization.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ScimGroup
+
+        Examples
+        --------
+        from langfuse import LangfuseAPI
+
+        client = LangfuseAPI(
+            x_langfuse_sdk_name="YOUR_X_LANGFUSE_SDK_NAME",
+            x_langfuse_sdk_version="YOUR_X_LANGFUSE_SDK_VERSION",
+            x_langfuse_public_key="YOUR_X_LANGFUSE_PUBLIC_KEY",
+            username="YOUR_USERNAME",
+            password="YOUR_PASSWORD",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.scim.replace_group(
+            group_id="groupId",
+            display_name="displayName",
+        )
+        """
+        _response = self._raw_client.replace_group(
+            group_id,
+            display_name=display_name,
+            excluded_attributes=excluded_attributes,
+            schemas=schemas,
+            external_id=external_id,
+            members=members,
+            request_options=request_options,
+        )
+        return _response.data
+
+    def patch_group(
+        self,
+        group_id: str,
+        *,
+        schemas: typing.Sequence[str],
+        operations: typing.Sequence[ScimPatchOperation],
+        excluded_attributes: typing.Optional[str] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> ScimGroup:
+        """
+        Update a group with a SCIM PatchOp (requires organization-scoped API key). Supports `add`, `remove` and `replace` on `members`, `displayName` and `externalId`, `remove` on `members[value eq "<userId>"]`, and operations without a path whose value is a partial group.
+
+        Parameters
+        ----------
+        group_id : str
+
+        schemas : typing.Sequence[str]
+            Must include `urn:ietf:params:scim:api:messages:2.0:PatchOp`
+
+        operations : typing.Sequence[ScimPatchOperation]
+
+        excluded_attributes : typing.Optional[str]
+            Comma-separated attributes to leave out of the response. Pass `members` to omit group members.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ScimGroup
+
+        Examples
+        --------
+        from langfuse import LangfuseAPI
+        from langfuse.scim import ScimPatchOperation
+
+        client = LangfuseAPI(
+            x_langfuse_sdk_name="YOUR_X_LANGFUSE_SDK_NAME",
+            x_langfuse_sdk_version="YOUR_X_LANGFUSE_SDK_VERSION",
+            x_langfuse_public_key="YOUR_X_LANGFUSE_PUBLIC_KEY",
+            username="YOUR_USERNAME",
+            password="YOUR_PASSWORD",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.scim.patch_group(
+            group_id="groupId",
+            schemas=["schemas", "schemas"],
+            operations=[
+                ScimPatchOperation(
+                    op="op",
+                ),
+                ScimPatchOperation(
+                    op="op",
+                ),
+            ],
+        )
+        """
+        _response = self._raw_client.patch_group(
+            group_id,
+            schemas=schemas,
+            operations=operations,
+            excluded_attributes=excluded_attributes,
+            request_options=request_options,
+        )
+        return _response.data
+
+    def delete_group(
+        self, group_id: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> EmptyResponse:
+        """
+        Delete a group from the organization (requires organization-scoped API key)
+
+        Parameters
+        ----------
+        group_id : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        EmptyResponse
+
+        Examples
+        --------
+        from langfuse import LangfuseAPI
+
+        client = LangfuseAPI(
+            x_langfuse_sdk_name="YOUR_X_LANGFUSE_SDK_NAME",
+            x_langfuse_sdk_version="YOUR_X_LANGFUSE_SDK_VERSION",
+            x_langfuse_public_key="YOUR_X_LANGFUSE_PUBLIC_KEY",
+            username="YOUR_USERNAME",
+            password="YOUR_PASSWORD",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.scim.delete_group(
+            group_id="groupId",
+        )
+        """
+        _response = self._raw_client.delete_group(
+            group_id, request_options=request_options
         )
         return _response.data
 
@@ -548,7 +1001,7 @@ class AsyncScimClient:
             Whether the user is active
 
         password : typing.Optional[str]
-            Initial password for the user
+            Ignored. Accepted only for compatibility with identity providers that always send a password on user creation (Okta sends a placeholder value even when password sync is disabled). No credential is created for the user; provisioned users authenticate via SSO or set a password themselves through the password reset flow.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -682,5 +1135,517 @@ class AsyncScimClient:
         """
         _response = await self._raw_client.delete_user(
             user_id, request_options=request_options
+        )
+        return _response.data
+
+    async def replace_user(
+        self,
+        user_id: str,
+        *,
+        schemas: typing.Sequence[str],
+        active: typing.Optional[bool] = OMIT,
+        roles: typing.Optional[typing.Sequence[str]] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> ScimUserSummary:
+        """
+        Replace a user's organization membership (requires organization-scoped API key). `active: true` adds the user to the organization, `active: false` removes them. When `roles` is set, the first valid role is applied to the membership; when it is omitted, an existing membership keeps its role and a new one gets the `NONE` role. A request that sends `roles` without `active` updates the role of an existing member. Other user attributes are ignored.
+
+        Parameters
+        ----------
+        user_id : str
+
+        schemas : typing.Sequence[str]
+            Must include `urn:ietf:params:scim:schemas:core:2.0:User`
+
+        active : typing.Optional[bool]
+            Whether the user should be a member of the organization
+
+        roles : typing.Optional[typing.Sequence[str]]
+            Organization role to apply. Only the first entry is used. One of OWNER, ADMIN, MEMBER, VIEWER, NONE, AI_GATEWAY.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ScimUserSummary
+
+        Examples
+        --------
+        import asyncio
+
+        from langfuse import AsyncLangfuseAPI
+
+        client = AsyncLangfuseAPI(
+            x_langfuse_sdk_name="YOUR_X_LANGFUSE_SDK_NAME",
+            x_langfuse_sdk_version="YOUR_X_LANGFUSE_SDK_VERSION",
+            x_langfuse_public_key="YOUR_X_LANGFUSE_PUBLIC_KEY",
+            username="YOUR_USERNAME",
+            password="YOUR_PASSWORD",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.scim.replace_user(
+                user_id="userId",
+                schemas=["schemas", "schemas"],
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.replace_user(
+            user_id,
+            schemas=schemas,
+            active=active,
+            roles=roles,
+            request_options=request_options,
+        )
+        return _response.data
+
+    async def patch_user(
+        self,
+        user_id: str,
+        *,
+        schemas: typing.Sequence[str],
+        operations: typing.Sequence[ScimPatchOperation],
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> ScimUser:
+        """
+        Update a user's organization membership with a SCIM PatchOp (requires organization-scoped API key). Only `replace` operations whose value sets `active` are supported: `active: true` adds the user to the organization with the `NONE` role if they are not a member yet, `active: false` removes them.
+
+        Parameters
+        ----------
+        user_id : str
+
+        schemas : typing.Sequence[str]
+            Must include `urn:ietf:params:scim:api:messages:2.0:PatchOp`
+
+        operations : typing.Sequence[ScimPatchOperation]
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ScimUser
+
+        Examples
+        --------
+        import asyncio
+
+        from langfuse import AsyncLangfuseAPI
+        from langfuse.scim import ScimPatchOperation
+
+        client = AsyncLangfuseAPI(
+            x_langfuse_sdk_name="YOUR_X_LANGFUSE_SDK_NAME",
+            x_langfuse_sdk_version="YOUR_X_LANGFUSE_SDK_VERSION",
+            x_langfuse_public_key="YOUR_X_LANGFUSE_PUBLIC_KEY",
+            username="YOUR_USERNAME",
+            password="YOUR_PASSWORD",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.scim.patch_user(
+                user_id="userId",
+                schemas=["schemas", "schemas"],
+                operations=[
+                    ScimPatchOperation(
+                        op="op",
+                    ),
+                    ScimPatchOperation(
+                        op="op",
+                    ),
+                ],
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.patch_user(
+            user_id,
+            schemas=schemas,
+            operations=operations,
+            request_options=request_options,
+        )
+        return _response.data
+
+    async def list_groups(
+        self,
+        *,
+        filter: typing.Optional[str] = None,
+        start_index: typing.Optional[int] = None,
+        count: typing.Optional[int] = None,
+        excluded_attributes: typing.Optional[str] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> ScimGroupsListResponse:
+        """
+        List groups in the organization (requires organization-scoped API key)
+
+        Parameters
+        ----------
+        filter : typing.Optional[str]
+            Filter expression. Supported are `displayName eq "value"` and `externalId eq "value"`.
+
+        start_index : typing.Optional[int]
+            1-based index of the first result to return (default 1)
+
+        count : typing.Optional[int]
+            Maximum number of results to return (default and maximum 100)
+
+        excluded_attributes : typing.Optional[str]
+            Comma-separated attributes to leave out of the response. Pass `members` to omit group members.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ScimGroupsListResponse
+
+        Examples
+        --------
+        import asyncio
+
+        from langfuse import AsyncLangfuseAPI
+
+        client = AsyncLangfuseAPI(
+            x_langfuse_sdk_name="YOUR_X_LANGFUSE_SDK_NAME",
+            x_langfuse_sdk_version="YOUR_X_LANGFUSE_SDK_VERSION",
+            x_langfuse_public_key="YOUR_X_LANGFUSE_PUBLIC_KEY",
+            username="YOUR_USERNAME",
+            password="YOUR_PASSWORD",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.scim.list_groups()
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.list_groups(
+            filter=filter,
+            start_index=start_index,
+            count=count,
+            excluded_attributes=excluded_attributes,
+            request_options=request_options,
+        )
+        return _response.data
+
+    async def create_group(
+        self,
+        *,
+        display_name: str,
+        schemas: typing.Optional[typing.Sequence[str]] = OMIT,
+        external_id: typing.Optional[str] = OMIT,
+        members: typing.Optional[typing.Sequence[ScimGroupMemberReference]] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> ScimGroup:
+        """
+        Create a group in the organization (requires organization-scoped API key)
+
+        Parameters
+        ----------
+        display_name : str
+
+        schemas : typing.Optional[typing.Sequence[str]]
+
+        external_id : typing.Optional[str]
+            Identifier of the group in the identity provider. Unique within the organization.
+
+        members : typing.Optional[typing.Sequence[ScimGroupMemberReference]]
+            Users to add to the group. Each user must be a member of the organization.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ScimGroup
+
+        Examples
+        --------
+        import asyncio
+
+        from langfuse import AsyncLangfuseAPI
+
+        client = AsyncLangfuseAPI(
+            x_langfuse_sdk_name="YOUR_X_LANGFUSE_SDK_NAME",
+            x_langfuse_sdk_version="YOUR_X_LANGFUSE_SDK_VERSION",
+            x_langfuse_public_key="YOUR_X_LANGFUSE_PUBLIC_KEY",
+            username="YOUR_USERNAME",
+            password="YOUR_PASSWORD",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.scim.create_group(
+                display_name="displayName",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.create_group(
+            display_name=display_name,
+            schemas=schemas,
+            external_id=external_id,
+            members=members,
+            request_options=request_options,
+        )
+        return _response.data
+
+    async def get_group(
+        self,
+        group_id: str,
+        *,
+        excluded_attributes: typing.Optional[str] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> ScimGroup:
+        """
+        Get a specific group by ID (requires organization-scoped API key)
+
+        Parameters
+        ----------
+        group_id : str
+
+        excluded_attributes : typing.Optional[str]
+            Comma-separated attributes to leave out of the response. Pass `members` to omit group members.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ScimGroup
+
+        Examples
+        --------
+        import asyncio
+
+        from langfuse import AsyncLangfuseAPI
+
+        client = AsyncLangfuseAPI(
+            x_langfuse_sdk_name="YOUR_X_LANGFUSE_SDK_NAME",
+            x_langfuse_sdk_version="YOUR_X_LANGFUSE_SDK_VERSION",
+            x_langfuse_public_key="YOUR_X_LANGFUSE_PUBLIC_KEY",
+            username="YOUR_USERNAME",
+            password="YOUR_PASSWORD",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.scim.get_group(
+                group_id="groupId",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.get_group(
+            group_id,
+            excluded_attributes=excluded_attributes,
+            request_options=request_options,
+        )
+        return _response.data
+
+    async def replace_group(
+        self,
+        group_id: str,
+        *,
+        display_name: str,
+        excluded_attributes: typing.Optional[str] = None,
+        schemas: typing.Optional[typing.Sequence[str]] = OMIT,
+        external_id: typing.Optional[str] = OMIT,
+        members: typing.Optional[typing.Sequence[ScimGroupMemberReference]] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> ScimGroup:
+        """
+        Replace a group's display name, external ID and members (requires organization-scoped API key). Members not listed are removed from the group.
+
+        Parameters
+        ----------
+        group_id : str
+
+        display_name : str
+
+        excluded_attributes : typing.Optional[str]
+            Comma-separated attributes to leave out of the response. Pass `members` to omit group members.
+
+        schemas : typing.Optional[typing.Sequence[str]]
+
+        external_id : typing.Optional[str]
+            Identifier of the group in the identity provider. Unique within the organization.
+
+        members : typing.Optional[typing.Sequence[ScimGroupMemberReference]]
+            Users to add to the group. Each user must be a member of the organization.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ScimGroup
+
+        Examples
+        --------
+        import asyncio
+
+        from langfuse import AsyncLangfuseAPI
+
+        client = AsyncLangfuseAPI(
+            x_langfuse_sdk_name="YOUR_X_LANGFUSE_SDK_NAME",
+            x_langfuse_sdk_version="YOUR_X_LANGFUSE_SDK_VERSION",
+            x_langfuse_public_key="YOUR_X_LANGFUSE_PUBLIC_KEY",
+            username="YOUR_USERNAME",
+            password="YOUR_PASSWORD",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.scim.replace_group(
+                group_id="groupId",
+                display_name="displayName",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.replace_group(
+            group_id,
+            display_name=display_name,
+            excluded_attributes=excluded_attributes,
+            schemas=schemas,
+            external_id=external_id,
+            members=members,
+            request_options=request_options,
+        )
+        return _response.data
+
+    async def patch_group(
+        self,
+        group_id: str,
+        *,
+        schemas: typing.Sequence[str],
+        operations: typing.Sequence[ScimPatchOperation],
+        excluded_attributes: typing.Optional[str] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> ScimGroup:
+        """
+        Update a group with a SCIM PatchOp (requires organization-scoped API key). Supports `add`, `remove` and `replace` on `members`, `displayName` and `externalId`, `remove` on `members[value eq "<userId>"]`, and operations without a path whose value is a partial group.
+
+        Parameters
+        ----------
+        group_id : str
+
+        schemas : typing.Sequence[str]
+            Must include `urn:ietf:params:scim:api:messages:2.0:PatchOp`
+
+        operations : typing.Sequence[ScimPatchOperation]
+
+        excluded_attributes : typing.Optional[str]
+            Comma-separated attributes to leave out of the response. Pass `members` to omit group members.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ScimGroup
+
+        Examples
+        --------
+        import asyncio
+
+        from langfuse import AsyncLangfuseAPI
+        from langfuse.scim import ScimPatchOperation
+
+        client = AsyncLangfuseAPI(
+            x_langfuse_sdk_name="YOUR_X_LANGFUSE_SDK_NAME",
+            x_langfuse_sdk_version="YOUR_X_LANGFUSE_SDK_VERSION",
+            x_langfuse_public_key="YOUR_X_LANGFUSE_PUBLIC_KEY",
+            username="YOUR_USERNAME",
+            password="YOUR_PASSWORD",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.scim.patch_group(
+                group_id="groupId",
+                schemas=["schemas", "schemas"],
+                operations=[
+                    ScimPatchOperation(
+                        op="op",
+                    ),
+                    ScimPatchOperation(
+                        op="op",
+                    ),
+                ],
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.patch_group(
+            group_id,
+            schemas=schemas,
+            operations=operations,
+            excluded_attributes=excluded_attributes,
+            request_options=request_options,
+        )
+        return _response.data
+
+    async def delete_group(
+        self, group_id: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> EmptyResponse:
+        """
+        Delete a group from the organization (requires organization-scoped API key)
+
+        Parameters
+        ----------
+        group_id : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        EmptyResponse
+
+        Examples
+        --------
+        import asyncio
+
+        from langfuse import AsyncLangfuseAPI
+
+        client = AsyncLangfuseAPI(
+            x_langfuse_sdk_name="YOUR_X_LANGFUSE_SDK_NAME",
+            x_langfuse_sdk_version="YOUR_X_LANGFUSE_SDK_VERSION",
+            x_langfuse_public_key="YOUR_X_LANGFUSE_PUBLIC_KEY",
+            username="YOUR_USERNAME",
+            password="YOUR_PASSWORD",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.scim.delete_group(
+                group_id="groupId",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.delete_group(
+            group_id, request_options=request_options
         )
         return _response.data

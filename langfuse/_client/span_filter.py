@@ -12,12 +12,37 @@ KNOWN_LLM_INSTRUMENTATION_SCOPE_PREFIXES = frozenset(
     {
         LANGFUSE_TRACER_NAME,
         "agent_framework",
+        "autogen-core",
         "ai",
         "haystack",
         "langsmith",
         "litellm",
         "openinference",
+        "opentelemetry.instrumentation.agno",
+        "opentelemetry.instrumentation.alephalpha",
         "opentelemetry.instrumentation.anthropic",
+        "opentelemetry.instrumentation.bedrock",
+        "opentelemetry.instrumentation.cohere",
+        "opentelemetry.instrumentation.crewai",
+        "opentelemetry.instrumentation.google_generativeai",
+        "opentelemetry.instrumentation.groq",
+        "opentelemetry.instrumentation.haystack",
+        "opentelemetry.instrumentation.langchain",
+        "opentelemetry.instrumentation.llamaindex",
+        "opentelemetry.instrumentation.mistralai",
+        "opentelemetry.instrumentation.ollama",
+        "opentelemetry.instrumentation.openai",
+        "opentelemetry.instrumentation.openai_agents",
+        "opentelemetry.instrumentation.openai_v2",
+        "opentelemetry.instrumentation.replicate",
+        "opentelemetry.instrumentation.sagemaker",
+        "opentelemetry.instrumentation.together",
+        "opentelemetry.instrumentation.transformers",
+        "opentelemetry.instrumentation.vertexai",
+        "opentelemetry.instrumentation.voyageai",
+        "opentelemetry.instrumentation.watsonx",
+        "opentelemetry.instrumentation.writer",
+        "pydantic-ai",
         "strands-agents",
         "vllm",
     }
@@ -28,8 +53,15 @@ Prefix matching is boundary-aware:
 - exact match (``scope == prefix``)
 - direct descendant scopes (``scope.startswith(prefix + ".")``)
 
-Please create a Github issue in https://github.com/langfuse/langfuse if you'd like to expand this default allow list. 
+Please create a GitHub issue in https://github.com/langfuse/langfuse if you'd like to expand this default allow list.
 """
+
+APP_ROOT_INELIGIBLE_SPANS = frozenset(
+    {
+        ("litellm", "raw_gen_ai_request"),
+    }
+)
+"""Instrumentor spans that should not become app roots when they have a parent."""
 
 
 def is_langfuse_span(span: ReadableSpan) -> bool:
@@ -46,7 +78,7 @@ def is_genai_span(span: ReadableSpan) -> bool:
         return False
 
     return any(
-        isinstance(key, str) and key.startswith("gen_ai")
+        isinstance(key, str) and key.startswith("gen_ai.")
         for key in span.attributes.keys()
     )
 
@@ -74,3 +106,14 @@ def is_default_export_span(span: ReadableSpan) -> bool:
     return (
         is_langfuse_span(span) or is_genai_span(span) or is_known_llm_instrumentor(span)
     )
+
+
+def is_app_root_eligible(span: ReadableSpan) -> bool:
+    """Return whether an exported span may be marked as an application root."""
+    if span.parent is None or span.instrumentation_scope is None:
+        return True
+
+    return (
+        span.instrumentation_scope.name,
+        span.name,
+    ) not in APP_ROOT_INELIGIBLE_SPANS

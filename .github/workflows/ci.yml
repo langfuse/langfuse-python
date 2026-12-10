@@ -20,11 +20,11 @@ jobs:
   linting:
     runs-on: blacksmith-2vcpu-ubuntu-2404
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install uv and set Python version
-        uses: astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57 # v8.0.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: "0.11.2"
           python-version: "3.13"
@@ -37,16 +37,16 @@ jobs:
   type-checking:
     runs-on: blacksmith-2vcpu-ubuntu-2404
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install uv and set Python version
-        uses: astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57 # v8.0.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: "0.11.2"
           python-version: "3.13"
           enable-cache: true # zizmor: ignore[cache-poisoning] CI-only, no artifacts published
-      - uses: actions/cache@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4 # zizmor: ignore[cache-poisoning]
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # zizmor: ignore[cache-poisoning]
         name: Cache mypy cache
         with:
           path: ./.mypy_cache
@@ -70,19 +70,25 @@ jobs:
       fail-fast: false
       matrix:
         python-version:
-          - "3.10"
           - "3.11"
           - "3.12"
           - "3.13"
           - "3.14"
+          - "3.15"
 
     name: Unit tests on Python ${{ matrix.python-version }}
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The pinned uv only knows Python 3.15 pre-releases; install the final release for uv to pick up.
+      - name: Set up Python 3.15
+        if: ${{ matrix.python-version == '3.15' }}
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.15"
       - name: Install uv and set Python version
-        uses: astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57 # v8.0.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: "0.11.2"
           python-version: ${{ matrix.python-version }}
@@ -98,6 +104,14 @@ jobs:
         run: |
           python --version
           uv run --frozen pytest -n auto --dist worksteal -s -v --log-cli-level=INFO tests/unit
+
+      # pydantic < 2.8 matches undiscriminated unions left to right, so the
+      # CreateScoresResponse member order matters there.
+      - name: Run score response parsing on pydantic 2.7
+        if: ${{ matrix.python-version == '3.11' }}
+        run: |
+          uv run --frozen --with "pydantic==2.7.4" python -c "import pydantic; assert pydantic.VERSION == '2.7.4', pydantic.VERSION"
+          uv run --frozen --with "pydantic==2.7.4" pytest -v tests/unit/test_scores_batch_response.py
 
   e2e-tests:
     runs-on: ubuntu-latest
@@ -138,23 +152,35 @@ jobs:
       # SERPAPI_API_KEY: ${{ secrets.SERPAPI_API_KEY }}
       HUGGINGFACEHUB_API_TOKEN: ${{ secrets.HUGGINGFACEHUB_API_TOKEN }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      # GitHub withholds Actions secrets from fork PRs, and Dependabot PRs (user id 49699333)
+      # should not be blocked by flaky live-provider calls or stale Dependabot secrets.
+      # The suite still runs on non-Dependabot same-repo PRs and on main, where a missing key fails loudly.
+      SKIP_LIVE_PROVIDER: ${{ matrix.suite == 'live_provider' && github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.user.id == 49699333) }}
 
     name: ${{ matrix.job_name }}
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - name: Skip live-provider tests on fork and Dependabot PRs
+        if: ${{ env.SKIP_LIVE_PROVIDER == 'true' }}
+        run: echo "::notice::Live-provider tests are skipped on fork and Dependabot PRs. They run on non-Dependabot same-repo PRs and after merge on main."
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ env.SKIP_LIVE_PROVIDER != 'true' }}
         with:
           persist-credentials: false
       - name: Install uv and set Python version
-        uses: astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57 # v8.0.0
+        if: ${{ env.SKIP_LIVE_PROVIDER != 'true' }}
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: "0.11.2"
           python-version: "3.13"
           enable-cache: true # zizmor: ignore[cache-poisoning] CI-only, no artifacts published
       - name: Install the project dependencies
+        if: ${{ env.SKIP_LIVE_PROVIDER != 'true' }}
         run: uv sync --locked
       - name: Check uv Python version
+        if: ${{ env.SKIP_LIVE_PROVIDER != 'true' }}
         run: uv run --frozen python --version
       - name: Prepare langfuse server compose
+        if: ${{ env.SKIP_LIVE_PROVIDER != 'true' }}
         run: |
           mkdir -p ./langfuse-server
           LANGFUSE_SERVER_SHA="$(git ls-remote https://github.com/langfuse/langfuse.git HEAD | cut -f1)"
@@ -163,6 +189,7 @@ jobs:
           echo "${LANGFUSE_SERVER_SHA}"
 
       - name: Run langfuse server
+        if: ${{ env.SKIP_LIVE_PROVIDER != 'true' }}
         run: |
           cd ./langfuse-server
 
@@ -180,6 +207,7 @@ jobs:
           echo "::endgroup::"
 
       - name: Health check for langfuse server
+        if: ${{ env.SKIP_LIVE_PROVIDER != 'true' }}
         run: |
           echo "Checking if the langfuse server is up..."
           retry_count=0
@@ -219,7 +247,11 @@ jobs:
           uv run --frozen python --version
           mapfile -t e2e_files < "$RUNNER_TEMP/e2e-shard-files.txt"
           set +e
-          uv run --frozen pytest -n 4 --dist worksteal -s -v --log-cli-level=INFO "${e2e_files[@]}" -m "not serial_e2e"
+          uv run --frozen pytest \
+            -n 4 --dist worksteal \
+            -s -v --log-cli-level=INFO \
+            --timeout=180 --timeout-method=thread --durations=20 \
+            "${e2e_files[@]}" -m "not serial_e2e"
           status=$?
           set -e
           if [ "$status" -eq 5 ]; then
@@ -233,7 +265,10 @@ jobs:
         run: |
           mapfile -t e2e_files < "$RUNNER_TEMP/e2e-shard-files.txt"
           set +e
-          uv run --frozen pytest -s -v --log-cli-level=INFO "${e2e_files[@]}" -m "serial_e2e"
+          uv run --frozen pytest \
+            -s -v --log-cli-level=INFO \
+            --timeout=180 --timeout-method=thread --durations=20 \
+            "${e2e_files[@]}" -m "serial_e2e"
           status=$?
           set -e
           if [ "$status" -eq 5 ]; then
@@ -243,10 +278,14 @@ jobs:
           fi
 
       - name: Run live-provider tests
-        if: ${{ matrix.suite == 'live_provider' }}
+        if: ${{ matrix.suite == 'live_provider' && env.SKIP_LIVE_PROVIDER != 'true' }}
         run: |
           uv run --frozen python --version
-          uv run --frozen pytest -n 4 --dist worksteal -s -v --log-cli-level=INFO tests/live_provider -m "live_provider"
+          uv run --frozen pytest \
+            -n 4 --dist worksteal \
+            -s -v --log-cli-level=INFO \
+            --timeout=180 --timeout-method=thread --durations=20 \
+            tests/live_provider -m "live_provider"
 
   all-tests-passed:
     # This allows us to have a branch protection rule for tests and deploys with matrix

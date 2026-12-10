@@ -6,17 +6,28 @@ to all child spans within the context.
 """
 
 import concurrent.futures
+import json
 from datetime import datetime
 
 import pytest
+from opentelemetry import baggage, context
 from opentelemetry.instrumentation.threading import ThreadingInstrumentor
 
 from langfuse import propagate_attributes
 from langfuse._client.attributes import LangfuseOtelSpanAttributes, _serialize
 from langfuse._client.constants import LANGFUSE_SDK_EXPERIMENT_ENVIRONMENT
 from langfuse._client.datasets import DatasetClient
+from langfuse._client.propagation import _get_propagated_attributes_from_context
 from langfuse.api import Dataset, DatasetItem, DatasetStatus
 from tests.unit.test_otel import TestOTelBase
+
+
+def _assert_json_attribute(span_data, key, expected):
+    """Assert a metadata attribute is one JSON string, not one attribute per key."""
+    attributes = span_data["attributes"]
+    assert key in attributes, f"Attribute {key} not found in {attributes}"
+    assert json.loads(attributes[key]) == expected
+    assert not [k for k in attributes if k.startswith(f"{key}.")]
 
 
 class TestPropagateAttributesBase(TestOTelBase):
@@ -147,24 +158,24 @@ class TestPropagateAttributesBasic(TestPropagateAttributesBase):
         self.verify_span_attribute(
             child1_span,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.experiment",
-            "variant_a",
+            '"variant_a"',
         )
         self.verify_span_attribute(
             child1_span,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.version",
-            "1.0",
+            '"1.0"',
         )
 
         child2_span = self.get_span_by_name(memory_exporter, "child-span-2")
         self.verify_span_attribute(
             child2_span,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.experiment",
-            "variant_a",
+            '"variant_a"',
         )
         self.verify_span_attribute(
             child2_span,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.version",
-            "1.0",
+            '"1.0"',
         )
 
     def test_all_attributes_propagate_together(self, langfuse_client, memory_exporter):
@@ -189,12 +200,12 @@ class TestPropagateAttributesBasic(TestPropagateAttributesBase):
         self.verify_span_attribute(
             child_span,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.experiment",
-            "test",
+            '"test"',
         )
         self.verify_span_attribute(
             child_span,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.env",
-            "prod",
+            '"prod"',
         )
 
 
@@ -461,6 +472,205 @@ class TestPropagateAttributesValidation(TestPropagateAttributesBase):
             child_span, LangfuseOtelSpanAttributes.TRACE_USER_ID
         )
 
+    def test_non_string_metadata_values_json_serialized(
+        self, langfuse_client, memory_exporter, caplog
+    ):
+        """Verify non-string metadata values are JSON-serialized instead of dropped."""
+
+        caplog.set_level("WARNING", logger="langfuse")
+        metadata = {
+            "langgraph_step": 1,
+            "langgraph_triggers": ["branch:agent"],
+            "langgraph_path": ("root", "agent"),
+            "max_search_results": 5,
+            "is_cached": True,
+            "ratio": 0.5,
+            "config": {"model": "gpt-4o", "nested": {"b": [1, None], "a": "ü"}},
+            "label": ["Läufe", "🚀"],
+        }
+        # Byte-identical to JSON.stringify in the JS SDK for the same values.
+        expected = {
+            "langgraph_step": "1",
+            "langgraph_triggers": '["branch:agent"]',
+            "langgraph_path": '["root","agent"]',
+            "max_search_results": "5",
+            "is_cached": "true",
+            "ratio": "0.5",
+            "config": '{"model":"gpt-4o","nested":{"b":[1,null],"a":"ü"}}',
+            "label": '["Läufe","🚀"]',
+        }
+
+        with langfuse_client.start_as_current_observation(name="parent-span"):
+            with propagate_attributes(metadata=metadata):
+                child = langfuse_client.start_observation(name="child-span")
+                child.end()
+
+        child_span = self.get_span_by_name(memory_exporter, "child-span")
+
+        for key, value in expected.items():
+            self.verify_span_attribute(
+                child_span,
+                f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.{key}",
+                value,
+            )
+
+        assert "value is not a string. Dropping value." not in caplog.text
+
+    def test_none_metadata_value_is_dropped_with_warning(
+        self, langfuse_client, memory_exporter, caplog
+    ):
+        """Verify None values are dropped and don't overwrite an outer value."""
+        caplog.set_level("WARNING", logger="langfuse")
+        prefix = LangfuseOtelSpanAttributes.TRACE_METADATA
+        with langfuse_client.start_as_current_observation(name="parent-span"):
+            with propagate_attributes(metadata={"outer": "kept"}):
+                with propagate_attributes(
+                    metadata={"outer": None, "empty": None, "other": "x"}
+                ):
+                    child = langfuse_client.start_observation(name="child-span")
+                    child.end()
+
+        child_span = self.get_span_by_name(memory_exporter, "child-span")
+        self.verify_span_attribute(child_span, f"{prefix}.outer", '"kept"')
+        self.verify_span_attribute(child_span, f"{prefix}.other", '"x"')
+        self.verify_missing_attribute(child_span, f"{prefix}.empty")
+        assert (
+            "Propagated attribute 'metadata.empty' is None. Dropping value."
+            in caplog.text
+        )
+        assert (
+            "Propagated attribute 'metadata.outer' is None. Dropping value."
+            in caplog.text
+        )
+
+    def test_large_integer_metadata_becomes_json_string(
+        self, langfuse_client, memory_exporter
+    ):
+        """Verify integers beyond JS's safe range become JSON strings, like observation metadata."""
+        with langfuse_client.start_as_current_observation(name="parent-span"):
+            with propagate_attributes(metadata={"snowflake_id": 9007199254740993}):
+                child = langfuse_client.start_observation(name="child-span")
+                child.end()
+
+        child_span = self.get_span_by_name(memory_exporter, "child-span")
+        self.verify_span_attribute(
+            child_span,
+            f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.snowflake_id",
+            '"9007199254740993"',
+        )
+
+    def test_nested_large_integer_metadata_becomes_json_string(
+        self, langfuse_client, memory_exporter
+    ):
+        """Verify nested integers beyond JS's safe range become JSON strings."""
+        with langfuse_client.start_as_current_observation(name="parent-span"):
+            with propagate_attributes(
+                metadata={
+                    "ids": [9007199254740993, 1],
+                    "ref": {"snowflake_id": 9007199254740993},
+                }
+            ):
+                child = langfuse_client.start_observation(name="child-span")
+                child.end()
+
+        child_span = self.get_span_by_name(memory_exporter, "child-span")
+        self.verify_span_attribute(
+            child_span,
+            f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.ids",
+            '["9007199254740993",1]',
+        )
+        self.verify_span_attribute(
+            child_span,
+            f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.ref",
+            '{"snowflake_id":"9007199254740993"}',
+        )
+
+    def test_non_finite_number_metadata_becomes_json_string(
+        self, langfuse_client, memory_exporter
+    ):
+        """Verify NaN and Infinity become JSON strings, like observation metadata."""
+        with langfuse_client.start_as_current_observation(name="parent-span"):
+            with propagate_attributes(
+                metadata={
+                    "kept": 1.5,
+                    "nan": float("nan"),
+                    "inf": float("-inf"),
+                    "nested": {"scores": [1.0, float("inf")]},
+                }
+            ):
+                child = langfuse_client.start_observation(name="child-span")
+                child.end()
+
+        child_span = self.get_span_by_name(memory_exporter, "child-span")
+        prefix = LangfuseOtelSpanAttributes.TRACE_METADATA
+        self.verify_span_attribute(child_span, f"{prefix}.kept", "1.5")
+        self.verify_span_attribute(child_span, f"{prefix}.nan", '"NaN"')
+        self.verify_span_attribute(child_span, f"{prefix}.inf", '"-Infinity"')
+        self.verify_span_attribute(
+            child_span, f"{prefix}.nested", '{"scores":[1.0,"Infinity"]}'
+        )
+
+    def test_string_metadata_is_json_encoded_like_observation_metadata(
+        self, langfuse_client, memory_exporter
+    ):
+        """Verify strings are JSON-encoded so "123" stays a string on the server."""
+        metadata = {
+            "plain": "prod",
+            "numeric_string": "123",
+            "bool_string": "true",
+            "null_string": "null",
+            "json_string": '{"a":1}',
+            "umlaut": "ü",
+        }
+        with langfuse_client.start_as_current_observation(name="parent-span"):
+            with propagate_attributes(metadata=metadata):
+                child = langfuse_client.start_observation(
+                    name="child-span", metadata=metadata
+                )
+                child.end()
+
+        attributes = self.get_span_by_name(memory_exporter, "child-span")["attributes"]
+        for key, value in metadata.items():
+            trace_value = attributes[
+                f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.{key}"
+            ]
+            assert (
+                trace_value
+                == attributes[
+                    f"{LangfuseOtelSpanAttributes.OBSERVATION_METADATA}.{key}"
+                ]
+            )
+            assert json.loads(trace_value) == value
+
+        assert (
+            attributes[f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.numeric_string"]
+            == '"123"'
+        )
+        assert (
+            attributes[f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.umlaut"] == '"ü"'
+        )
+
+    def test_metadata_length_limit_applies_after_json_encoding(
+        self, langfuse_client, memory_exporter
+    ):
+        """Verify the 200 character limit counts the quotes added by JSON encoding."""
+        with langfuse_client.start_as_current_observation(name="parent-span"):
+            with propagate_attributes(
+                metadata={"fits": "a" * 198, "too_long": "b" * 199}
+            ):
+                child = langfuse_client.start_observation(name="child-span")
+                child.end()
+
+        child_span = self.get_span_by_name(memory_exporter, "child-span")
+        self.verify_span_attribute(
+            child_span,
+            f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.fits",
+            '"' + "a" * 198 + '"',
+        )
+        self.verify_missing_attribute(
+            child_span, f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.too_long"
+        )
+
     def test_mixed_valid_invalid_metadata(self, langfuse_client, memory_exporter):
         """Verify mixed valid/invalid metadata - valid entries kept, invalid dropped."""
         with langfuse_client.start_as_current_observation(name="parent-span"):
@@ -479,12 +689,12 @@ class TestPropagateAttributesValidation(TestPropagateAttributesBase):
         self.verify_span_attribute(
             child_span,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.valid_key",
-            "valid_value",
+            '"valid_value"',
         )
         self.verify_span_attribute(
             child_span,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.another_valid",
-            "ok",
+            '"ok"',
         )
         self.verify_missing_attribute(
             child_span, f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.invalid_key"
@@ -593,12 +803,12 @@ class TestPropagateAttributesNesting(TestPropagateAttributesBase):
         self.verify_span_attribute(
             outer_span_data,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.env",
-            "prod",
+            '"prod"',
         )
         self.verify_span_attribute(
             outer_span_data,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.region",
-            "us-east",
+            '"us-east"',
         )
         self.verify_missing_attribute(
             outer_span_data, f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.experiment"
@@ -609,22 +819,22 @@ class TestPropagateAttributesNesting(TestPropagateAttributesBase):
         self.verify_span_attribute(
             inner_span_data,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.env",
-            "prod",
+            '"prod"',
         )
         self.verify_span_attribute(
             inner_span_data,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.region",
-            "us-east",
+            '"us-east"',
         )
         self.verify_span_attribute(
             inner_span_data,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.experiment",
-            "A",
+            '"A"',
         )
         self.verify_span_attribute(
             inner_span_data,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.version",
-            "2.0",
+            '"2.0"',
         )
 
         # Verify: after span has only outer metadata (inner context exited)
@@ -632,12 +842,12 @@ class TestPropagateAttributesNesting(TestPropagateAttributesBase):
         self.verify_span_attribute(
             after_span_data,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.env",
-            "prod",
+            '"prod"',
         )
         self.verify_span_attribute(
             after_span_data,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.region",
-            "us-east",
+            '"us-east"',
         )
         self.verify_missing_attribute(
             after_span_data, f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.experiment"
@@ -665,26 +875,26 @@ class TestPropagateAttributesNesting(TestPropagateAttributesBase):
         self.verify_span_attribute(
             span_data,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.env",
-            "production",  # Inner value wins
+            '"production"',  # Inner value wins
         )
 
         # Preserved keys from outer
         self.verify_span_attribute(
             span_data,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.version",
-            "1.0",  # From outer
+            '"1.0"',  # From outer
         )
         self.verify_span_attribute(
             span_data,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.region",
-            "us-west",  # From outer
+            '"us-west"',  # From outer
         )
 
         # New key from inner
         self.verify_span_attribute(
             span_data,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.experiment",
-            "B",  # From inner
+            '"B"',  # From inner
         )
 
     def test_triple_nested_metadata_accumulates(self, langfuse_client, memory_exporter):
@@ -703,24 +913,24 @@ class TestPropagateAttributesNesting(TestPropagateAttributesBase):
         self.verify_span_attribute(
             span_data,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.level",
-            "3",
+            '"3"',
         )
 
         # Unique keys from each level
         self.verify_span_attribute(
             span_data,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.a",
-            "outer",
+            '"outer"',
         )
         self.verify_span_attribute(
             span_data,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.b",
-            "middle",
+            '"middle"',
         )
         self.verify_span_attribute(
             span_data,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.c",
-            "inner",
+            '"inner"',
         )
 
     def test_metadata_merge_with_empty_inner(self, langfuse_client, memory_exporter):
@@ -737,12 +947,12 @@ class TestPropagateAttributesNesting(TestPropagateAttributesBase):
         self.verify_span_attribute(
             span_data,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.key1",
-            "value1",
+            '"value1"',
         )
         self.verify_span_attribute(
             span_data,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.key2",
-            "value2",
+            '"value2"',
         )
 
     def test_metadata_merge_preserves_user_session(
@@ -770,12 +980,12 @@ class TestPropagateAttributesNesting(TestPropagateAttributesBase):
         self.verify_span_attribute(
             span_data,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.outer",
-            "value",
+            '"value"',
         )
         self.verify_span_attribute(
             span_data,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.inner",
-            "value",
+            '"value"',
         )
 
 
@@ -926,9 +1136,9 @@ class TestPropagateAttributesFormat(TestPropagateAttributesBase):
         attributes = child_span["attributes"]
 
         # Verify all three are separate attributes with correct values
-        assert attributes[f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.k1"] == "v1"
-        assert attributes[f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.k2"] == "v2"
-        assert attributes[f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.k3"] == "v3"
+        assert attributes[f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.k1"] == '"v1"'
+        assert attributes[f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.k2"] == '"v2"'
+        assert attributes[f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.k3"] == '"v3"'
 
 
 class TestPropagateAttributesThreading(TestPropagateAttributesBase):
@@ -1237,7 +1447,7 @@ class TestPropagateAttributesCrossTracer(TestPropagateAttributesBase):
             self.verify_span_attribute(
                 span_data,
                 f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.experiment",
-                "cross_tracer",
+                '"cross_tracer"',
             )
 
     def test_other_tracer_span_before_propagate_context(
@@ -1297,17 +1507,17 @@ class TestPropagateAttributesCrossTracer(TestPropagateAttributesBase):
             self.verify_span_attribute(
                 span_data,
                 f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.env",
-                "production",
+                '"production"',
             )
             self.verify_span_attribute(
                 span_data,
                 f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.version",
-                "2.0",
+                '"2.0"',
             )
             self.verify_span_attribute(
                 span_data,
                 f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.feature_flag",
-                "enabled",
+                '"enabled"',
             )
 
     def test_propagate_without_langfuse_parent(
@@ -1431,7 +1641,7 @@ class TestPropagateAttributesAsync(TestPropagateAttributesBase):
             self.verify_span_attribute(
                 span_data,
                 f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.level",
-                "nested",
+                '"nested"',
             )
 
     @pytest.mark.asyncio
@@ -1561,12 +1771,12 @@ class TestPropagateAttributesAsync(TestPropagateAttributesBase):
         self.verify_span_attribute(
             span_data,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.async",
-            "true",
+            '"true"',
         )
         self.verify_span_attribute(
             span_data,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.operation",
-            "test",
+            '"test"',
         )
 
 
@@ -1597,10 +1807,10 @@ class TestPropagateAttributesBaggage(TestPropagateAttributesBase):
                 assert baggage_entries["langfuse_session_id"] == "session_abc"
 
                 assert "langfuse_metadata_env" in baggage_entries
-                assert baggage_entries["langfuse_metadata_env"] == "test"
+                assert baggage_entries["langfuse_metadata_env"] == '"test"'
 
                 assert "langfuse_metadata_version" in baggage_entries
-                assert baggage_entries["langfuse_metadata_version"] == "2.0"
+                assert baggage_entries["langfuse_metadata_version"] == '"2.0"'
 
     def test_spans_receive_attributes_from_baggage(
         self, langfuse_client, memory_exporter
@@ -1630,13 +1840,15 @@ class TestPropagateAttributesBaggage(TestPropagateAttributesBase):
         self.verify_span_attribute(
             child_span,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.source",
-            "baggage",
+            '"baggage"',
         )
 
     def test_baggage_disabled_by_default(self, langfuse_client):
         """Verify as_baggage=False (default) doesn't create baggage entries."""
         from opentelemetry import baggage
         from opentelemetry import context as otel_context
+
+        from langfuse._client.propagation import LANGFUSE_TRACE_ID_BAGGAGE_KEY
 
         with langfuse_client.start_as_current_observation(name="parent"):
             with propagate_attributes(
@@ -1646,7 +1858,13 @@ class TestPropagateAttributesBaggage(TestPropagateAttributesBase):
                 # Get current context and inspect baggage
                 current_context = otel_context.get_current()
                 baggage_entries = baggage.get_all(context=current_context)
-                assert len(baggage_entries) == 0
+                user_baggage_entries = {
+                    key: value
+                    for key, value in baggage_entries.items()
+                    if key != LANGFUSE_TRACE_ID_BAGGAGE_KEY
+                }
+
+                assert user_baggage_entries == {}
 
     def test_metadata_key_with_user_id_substring_doesnt_collide(
         self, langfuse_client, memory_exporter
@@ -1671,12 +1889,12 @@ class TestPropagateAttributesBaggage(TestPropagateAttributesBase):
         self.verify_span_attribute(
             child_span,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.user_info",
-            "some_data",
+            '"some_data"',
         )
         self.verify_span_attribute(
             child_span,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.user_id_copy",
-            "another",
+            '"another"',
         )
 
     def test_metadata_key_with_session_substring_doesnt_collide(
@@ -1702,12 +1920,12 @@ class TestPropagateAttributesBaggage(TestPropagateAttributesBase):
         self.verify_span_attribute(
             child_span,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.session_data",
-            "value1",
+            '"value1"',
         )
         self.verify_span_attribute(
             child_span,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.session_id_backup",
-            "value2",
+            '"value2"',
         )
 
     def test_metadata_keys_extract_correctly_from_baggage(
@@ -1732,17 +1950,17 @@ class TestPropagateAttributesBaggage(TestPropagateAttributesBase):
         self.verify_span_attribute(
             child_span,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.env",
-            "production",
+            '"production"',
         )
         self.verify_span_attribute(
             child_span,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.region",
-            "us-west",
+            '"us-west"',
         )
         self.verify_span_attribute(
             child_span,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.experiment_id",
-            "exp_123",
+            '"exp_123"',
         )
 
     def test_baggage_and_context_both_propagate(self, langfuse_client, memory_exporter):
@@ -1772,7 +1990,7 @@ class TestPropagateAttributesBaggage(TestPropagateAttributesBase):
             self.verify_span_attribute(
                 span_data,
                 f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.source",
-                "both",
+                '"both"',
             )
 
     def test_baggage_survives_context_isolation(self, langfuse_client, memory_exporter):
@@ -1810,6 +2028,207 @@ class TestPropagateAttributesBaggage(TestPropagateAttributesBase):
             remote_child,
             LangfuseOtelSpanAttributes.TRACE_SESSION_ID,
             "cross_process_session",
+        )
+
+
+class TestPropagateAttributesEnvironment(TestPropagateAttributesBase):
+    """Tests for first-class Langfuse environment propagation."""
+
+    def _capture_score_events(self, monkeypatch, langfuse_client):
+        """Capture scores before they reach the background queue."""
+
+        score_events = []
+        assert langfuse_client._resources is not None
+
+        def capture_score_event(event, *, force_sample=False):
+            score_events.append(event)
+
+        monkeypatch.setattr(
+            langfuse_client._resources,
+            "add_score_task",
+            capture_score_event,
+        )
+
+        return score_events
+
+    def test_environment_propagates_to_child_spans(
+        self, langfuse_client, memory_exporter
+    ):
+        """Verify environment propagates as langfuse.environment, not metadata."""
+        with langfuse_client.start_as_current_observation(name="parent-span"):
+            with propagate_attributes(environment="staging"):
+                child = langfuse_client.start_observation(name="child-span")
+                child.end()
+
+        child_span = self.get_span_by_name(memory_exporter, "child-span")
+        self.verify_span_attribute(
+            child_span, LangfuseOtelSpanAttributes.ENVIRONMENT, "staging"
+        )
+        self.verify_missing_attribute(
+            child_span, f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.environment"
+        )
+
+    def test_environment_with_baggage(self, langfuse_client, memory_exporter):
+        """Verify environment is written to baggage and extracted onto spans."""
+        from opentelemetry import baggage
+        from opentelemetry import context as otel_context
+
+        with langfuse_client.start_as_current_observation(name="parent-span"):
+            with propagate_attributes(environment="qa", as_baggage=True):
+                current_context = otel_context.get_current()
+                baggage_entries = baggage.get_all(context=current_context)
+
+                assert baggage_entries["langfuse_environment"] == "qa"
+
+                child = langfuse_client.start_observation(name="child-span")
+                child.end()
+
+        child_span = self.get_span_by_name(memory_exporter, "child-span")
+        self.verify_span_attribute(
+            child_span, LangfuseOtelSpanAttributes.ENVIRONMENT, "qa"
+        )
+
+    def test_environment_overrides_client_default_inside_context(
+        self, langfuse_client, memory_exporter
+    ):
+        """Propagated environment wins over the local client environment."""
+        langfuse_client._environment = "proxy-prod"
+
+        with propagate_attributes(environment="staging"):
+            with langfuse_client.start_as_current_observation(name="request-span"):
+                pass
+
+        with langfuse_client.start_as_current_observation(name="local-span"):
+            pass
+
+        request_span = self.get_span_by_name(memory_exporter, "request-span")
+        self.verify_span_attribute(
+            request_span, LangfuseOtelSpanAttributes.ENVIRONMENT, "staging"
+        )
+
+        local_span = self.get_span_by_name(memory_exporter, "local-span")
+        self.verify_span_attribute(
+            local_span, LangfuseOtelSpanAttributes.ENVIRONMENT, "proxy-prod"
+        )
+
+    def test_environment_baggage_overrides_client_default_after_context_attach(
+        self, langfuse_client, memory_exporter
+    ):
+        """Simulate cross-process extraction where caller environment beats proxy default."""
+        from opentelemetry import context as otel_context
+
+        langfuse_client._environment = "proxy-prod"
+
+        with propagate_attributes(environment="dev", as_baggage=True):
+            context_with_baggage = otel_context.get_current()
+
+        token = otel_context.attach(context_with_baggage)
+        try:
+            with langfuse_client.start_as_current_observation(name="proxy-request"):
+                child = langfuse_client.start_observation(name="proxy-child")
+                child.end()
+        finally:
+            otel_context.detach(token)
+
+        proxy_request = self.get_span_by_name(memory_exporter, "proxy-request")
+        self.verify_span_attribute(
+            proxy_request, LangfuseOtelSpanAttributes.ENVIRONMENT, "dev"
+        )
+
+        proxy_child = self.get_span_by_name(memory_exporter, "proxy-child")
+        self.verify_span_attribute(
+            proxy_child, LangfuseOtelSpanAttributes.ENVIRONMENT, "dev"
+        )
+
+    def test_span_score_uses_propagated_environment(self, monkeypatch, langfuse_client):
+        """Score events created from a span use the span's resolved environment."""
+        score_events = self._capture_score_events(monkeypatch, langfuse_client)
+        langfuse_client._environment = "proxy-prod"
+
+        with propagate_attributes(environment="dev"):
+            with langfuse_client.start_as_current_observation(
+                name="request-span"
+            ) as span:
+                span.score(name="quality", value=1.0, data_type="NUMERIC")
+
+        assert len(score_events) == 1
+        assert score_events[0]["environment"] == "dev"
+
+    def test_span_score_trace_uses_propagated_environment(
+        self, monkeypatch, langfuse_client
+    ):
+        """Trace scores created from a span use the span's resolved environment."""
+        score_events = self._capture_score_events(monkeypatch, langfuse_client)
+        langfuse_client._environment = "proxy-prod"
+
+        with propagate_attributes(environment="staging"):
+            with langfuse_client.start_as_current_observation(
+                name="request-span"
+            ) as span:
+                span.score_trace(name="overall-quality", value=0.95)
+
+        assert len(score_events) == 1
+        assert score_events[0]["environment"] == "staging"
+
+    def test_current_score_helpers_use_propagated_environment(
+        self, monkeypatch, langfuse_client
+    ):
+        """Current-span and current-trace scores use the active span environment."""
+        score_events = self._capture_score_events(monkeypatch, langfuse_client)
+        langfuse_client._environment = "proxy-prod"
+
+        with propagate_attributes(environment="qa"):
+            with langfuse_client.start_as_current_observation(name="request-span"):
+                langfuse_client.score_current_span(
+                    name="span-quality", value=0.9, data_type="NUMERIC"
+                )
+                langfuse_client.score_current_trace(
+                    name="trace-quality", value=0.8, data_type="NUMERIC"
+                )
+
+        assert [score["environment"] for score in score_events] == ["qa", "qa"]
+
+    def test_environment_exactly_40_chars_is_accepted(
+        self, langfuse_client, memory_exporter
+    ):
+        """Verify environment accepts Langfuse's 40-character public limit."""
+        environment_40 = "e" * 40
+
+        with langfuse_client.start_as_current_observation(name="parent-span"):
+            with propagate_attributes(environment=environment_40):
+                child = langfuse_client.start_observation(name="child-span")
+                child.end()
+
+        child_span = self.get_span_by_name(memory_exporter, "child-span")
+        self.verify_span_attribute(
+            child_span, LangfuseOtelSpanAttributes.ENVIRONMENT, environment_40
+        )
+
+    @pytest.mark.parametrize(
+        "environment",
+        [
+            "Production",
+            "langfuse-prod",
+            "prod.us",
+            "",
+            "p" * 41,
+            "prod\n",
+            "\nprod",
+            123,
+        ],
+    )
+    def test_invalid_environment_is_dropped(
+        self, langfuse_client, memory_exporter, environment
+    ):
+        """Invalid propagated environments do not set langfuse.environment."""
+        with langfuse_client.start_as_current_observation(name="parent-span"):
+            with propagate_attributes(environment=environment):  # type: ignore[arg-type]
+                child = langfuse_client.start_observation(name="child-span")
+                child.end()
+
+        child_span = self.get_span_by_name(memory_exporter, "child-span")
+        self.verify_missing_attribute(
+            child_span, LangfuseOtelSpanAttributes.ENVIRONMENT
         )
 
 
@@ -1881,12 +2300,12 @@ class TestPropagateAttributesVersion(TestPropagateAttributesBase):
         self.verify_span_attribute(
             child_span,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.env",
-            "production",
+            '"production"',
         )
         self.verify_span_attribute(
             child_span,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.region",
-            "us-east",
+            '"us-east"',
         )
 
     def test_version_validation_over_200_chars(self, langfuse_client, memory_exporter):
@@ -2160,7 +2579,7 @@ class TestPropagateAttributesTags(TestPropagateAttributesBase):
         self.verify_span_attribute(
             child_span,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.env",
-            "staging",
+            '"staging"',
         )
 
     def test_tags_validation_with_invalid_tag(self, langfuse_client, memory_exporter):
@@ -2394,22 +2813,16 @@ class TestPropagateAttributesExperiment(TestPropagateAttributesBase):
             LangfuseOtelSpanAttributes.EXPERIMENT_NAME,
             result.run_name,
         )
-        for metadata_key, metadata_value in experiment_metadata.items():
-            self.verify_span_attribute(
-                first_root,
-                f"{LangfuseOtelSpanAttributes.EXPERIMENT_METADATA}.{metadata_key}",
-                metadata_value,
-            )
-
-        self.verify_span_attribute(
+        _assert_json_attribute(
             first_root,
-            f"{LangfuseOtelSpanAttributes.EXPERIMENT_ITEM_METADATA}.item_type",
-            "test",
+            LangfuseOtelSpanAttributes.EXPERIMENT_METADATA,
+            experiment_metadata,
         )
-        self.verify_span_attribute(
+
+        _assert_json_attribute(
             first_root,
-            f"{LangfuseOtelSpanAttributes.EXPERIMENT_ITEM_METADATA}.priority",
-            "high",
+            LangfuseOtelSpanAttributes.EXPERIMENT_ITEM_METADATA,
+            {"item_type": "test", "priority": "high"},
         )
 
         # Environment should be set to sdk-experiment
@@ -2444,12 +2857,11 @@ class TestPropagateAttributesExperiment(TestPropagateAttributesBase):
                 LangfuseOtelSpanAttributes.EXPERIMENT_NAME,
                 result.run_name,
             )
-            for metadata_key, metadata_value in experiment_metadata.items():
-                self.verify_span_attribute(
-                    child_span,
-                    f"{LangfuseOtelSpanAttributes.EXPERIMENT_METADATA}.{metadata_key}",
-                    metadata_value,
-                )
+            _assert_json_attribute(
+                child_span,
+                LangfuseOtelSpanAttributes.EXPERIMENT_METADATA,
+                experiment_metadata,
+            )
             self.verify_span_attribute(
                 child_span,
                 LangfuseOtelSpanAttributes.EXPERIMENT_ITEM_ID,
@@ -2510,30 +2922,47 @@ class TestPropagateAttributesExperiment(TestPropagateAttributesBase):
         assert len(experiment_ids) == 1
         assert result.experiment_id == next(iter(experiment_ids))
 
+    def test_experiment_run_metadata_overrides_item_metadata(
+        self, langfuse_client, memory_exporter
+    ):
+        langfuse_client.run_experiment(
+            name="Metadata precedence",
+            run_name="run-name",
+            data=[
+                {
+                    "input": "test",
+                    "metadata": {"shared": "item", "item_only": "yes"},
+                }
+            ],
+            task=lambda *, item, **kwargs: "result",
+            metadata={"shared": "run"},
+        )
+        langfuse_client.flush()
+
+        span = self.get_span_by_name(memory_exporter, "experiment-item-run")
+        self.verify_span_attribute(
+            span,
+            f"{LangfuseOtelSpanAttributes.OBSERVATION_METADATA}.shared",
+            '"run"',
+        )
+        self.verify_span_attribute(
+            span,
+            f"{LangfuseOtelSpanAttributes.OBSERVATION_METADATA}.experiment_run_name",
+            '"run-name"',
+        )
+        self.verify_span_attribute(
+            span,
+            f"{LangfuseOtelSpanAttributes.OBSERVATION_METADATA}.item_only",
+            '"yes"',
+        )
+
     def test_experiment_attributes_propagate_with_dataset(
         self, langfuse_client, memory_exporter, monkeypatch
     ):
         """Test experiment attribute propagation with Langfuse dataset."""
 
-        # Mock the sync API used by run_experiment to create dataset run items
-        def mock_create_dataset_run_item(*args, **kwargs):
-            from langfuse.api import DatasetRunItem
-
-            return DatasetRunItem(
-                id="mock-run-item-id",
-                dataset_run_id="mock-dataset-run-id-123",
-                dataset_run_name=kwargs.get("run_name", "Dataset Test"),
-                dataset_item_id=kwargs.get("dataset_item_id", "mock-item-id"),
-                trace_id="mock-trace-id",
-                observation_id=kwargs.get("observation_id"),
-                created_at=datetime.now(),
-                updated_at=datetime.now(),
-            )
-
         monkeypatch.setattr(
-            langfuse_client.api.dataset_run_items,
-            "create",
-            mock_create_dataset_run_item,
+            langfuse_client, "_get_project_id", lambda: "test-project-id"
         )
 
         # Create a mock dataset with items
@@ -2562,6 +2991,7 @@ class TestPropagateAttributesExperiment(TestPropagateAttributesBase):
             dataset_name="Test Dataset",
             created_at=datetime.now(),
             updated_at=datetime.now(),
+            media_references=[],
         )
 
         # Create dataset client with items
@@ -2596,7 +3026,17 @@ class TestPropagateAttributesExperiment(TestPropagateAttributesBase):
         root_spans = self.get_spans_by_name(memory_exporter, "experiment-item-run")
         assert len(root_spans) >= 1, "Should have at least 1 root span"
         first_root = root_spans[0]
-        assert result.experiment_id == "mock-dataset-run-id-123"
+        task_span = self.get_span_by_name(memory_exporter, "experiment-item-task")
+        assert result.experiment_id == langfuse_client._create_experiment_id(
+            project_id="test-project-id",
+            dataset_id=dataset_id,
+            run_name=result.run_name,
+        )
+        self.verify_span_attribute(
+            first_root,
+            LangfuseOtelSpanAttributes.EXPERIMENT_ITEM_ROOT_OBSERVATION_ID,
+            task_span["span_id"],
+        )
 
         # Root-only attributes should be on root
         self.verify_span_attribute(
@@ -2630,12 +3070,11 @@ class TestPropagateAttributesExperiment(TestPropagateAttributesBase):
         )
 
         # Should have experiment metadata
-        for metadata_key, metadata_value in experiment_metadata.items():
-            self.verify_span_attribute(
-                first_root,
-                f"{LangfuseOtelSpanAttributes.EXPERIMENT_METADATA}.{metadata_key}",
-                metadata_value,
-            )
+        _assert_json_attribute(
+            first_root,
+            LangfuseOtelSpanAttributes.EXPERIMENT_METADATA,
+            experiment_metadata,
+        )
 
         # Environment should be set to sdk-experiment
         self.verify_span_attribute(
@@ -2667,23 +3106,17 @@ class TestPropagateAttributesExperiment(TestPropagateAttributesBase):
             )
 
             # Experiment metadata should be propagated
-            for metadata_key, metadata_value in experiment_metadata.items():
-                self.verify_span_attribute(
-                    child_span,
-                    f"{LangfuseOtelSpanAttributes.EXPERIMENT_METADATA}.{metadata_key}",
-                    metadata_value,
-                )
+            _assert_json_attribute(
+                child_span,
+                LangfuseOtelSpanAttributes.EXPERIMENT_METADATA,
+                experiment_metadata,
+            )
 
             # Item metadata should be propagated
-            self.verify_span_attribute(
+            _assert_json_attribute(
                 child_span,
-                f"{LangfuseOtelSpanAttributes.EXPERIMENT_ITEM_METADATA}.source",
-                "dataset",
-            )
-            self.verify_span_attribute(
-                child_span,
-                f"{LangfuseOtelSpanAttributes.EXPERIMENT_ITEM_METADATA}.index",
-                "0",
+                LangfuseOtelSpanAttributes.EXPERIMENT_ITEM_METADATA,
+                {"source": "dataset", "index": 0},
             )
 
             # Environment should be propagated to children
@@ -2788,8 +3221,6 @@ class TestPropagateAttributesExperiment(TestPropagateAttributesBase):
 
     def test_experiment_metadata_merging(self, langfuse_client, memory_exporter):
         """Test that experiment metadata and item metadata are both propagated correctly."""
-        from langfuse._client.attributes import _serialize
-
         # Rich metadata
         experiment_metadata = {
             "experiment_type": "A/B test",
@@ -2836,21 +3267,19 @@ class TestPropagateAttributesExperiment(TestPropagateAttributesBase):
         # Verify child span has both experiment and item metadata propagated
         child_span = self.get_span_by_name(memory_exporter, "metadata-child")
 
-        # Verify experiment metadata is flattened and propagated
-        for metadata_key, metadata_value in experiment_metadata.items():
-            self.verify_span_attribute(
-                child_span,
-                f"{LangfuseOtelSpanAttributes.EXPERIMENT_METADATA}.{metadata_key}",
-                _serialize(metadata_value),
-            )
+        # Verify experiment metadata is propagated as one JSON attribute
+        _assert_json_attribute(
+            child_span,
+            LangfuseOtelSpanAttributes.EXPERIMENT_METADATA,
+            experiment_metadata,
+        )
 
-        # Verify item metadata is flattened and propagated
-        for metadata_key, metadata_value in item_metadata.items():
-            self.verify_span_attribute(
-                child_span,
-                f"{LangfuseOtelSpanAttributes.EXPERIMENT_ITEM_METADATA}.{metadata_key}",
-                _serialize(metadata_value),
-            )
+        # Verify item metadata is propagated as one JSON attribute
+        _assert_json_attribute(
+            child_span,
+            LangfuseOtelSpanAttributes.EXPERIMENT_ITEM_METADATA,
+            item_metadata,
+        )
 
         # Verify environment is propagated to child
         self.verify_span_attribute(
@@ -2862,7 +3291,7 @@ class TestPropagateAttributesExperiment(TestPropagateAttributesBase):
     def test_experiment_metadata_values_are_validated_individually(
         self, langfuse_client, memory_exporter, caplog
     ):
-        """Experiment metadata is flattened so large combined dicts still propagate."""
+        """Experiment metadata is one JSON attribute that skips the 200-char limit."""
 
         caplog.set_level("WARNING", logger="langfuse")
 
@@ -2890,17 +3319,12 @@ class TestPropagateAttributesExperiment(TestPropagateAttributesBase):
 
         child_span = self.get_span_by_name(memory_exporter, "large-metadata-child")
 
-        for metadata_key, metadata_value in experiment_metadata.items():
-            self.verify_span_attribute(
-                child_span,
-                f"{LangfuseOtelSpanAttributes.EXPERIMENT_METADATA}.{metadata_key}",
-                metadata_value,
-            )
-
-        self.verify_missing_attribute(
+        _assert_json_attribute(
             child_span,
             LangfuseOtelSpanAttributes.EXPERIMENT_METADATA,
+            experiment_metadata,
         )
+
         assert "experiment_metadata' value is over 200 characters" not in caplog.text
 
 
@@ -3014,12 +3438,12 @@ class TestPropagateAttributesTraceName(TestPropagateAttributesBase):
         self.verify_span_attribute(
             child_span,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.env",
-            "production",
+            '"production"',
         )
         self.verify_span_attribute(
             child_span,
             f"{LangfuseOtelSpanAttributes.TRACE_METADATA}.region",
-            "us-east",
+            '"us-east"',
         )
 
     def test_trace_name_validation_over_200_chars(
@@ -3129,3 +3553,364 @@ class TestPropagateAttributesTraceName(TestPropagateAttributesBase):
         self.verify_span_attribute(
             child_span, LangfuseOtelSpanAttributes.TRACE_USER_ID, "user_123"
         )
+
+
+class TestPropagateAttributesPrompt(TestPropagateAttributesBase):
+    """Tests for prompt linking via propagate_attributes."""
+
+    def _make_prompt_client(self, name="test-prompt", version=3, is_fallback=False):
+        from langfuse.api import Prompt_Text
+        from langfuse.model import TextPromptClient
+
+        prompt = Prompt_Text(
+            name=name,
+            version=version,
+            prompt="Make me laugh",
+            type="text",
+            labels=[],
+            config={},
+            tags=[],
+        )
+
+        return TextPromptClient(prompt, is_fallback=is_fallback)
+
+    def test_prompt_client_propagates_to_child_spans(
+        self, langfuse_client, memory_exporter
+    ):
+        """Verify a PromptClient propagates name and version to all child spans."""
+        prompt = self._make_prompt_client(name="test-prompt", version=3)
+
+        with langfuse_client.start_as_current_observation(name="parent-span"):
+            with propagate_attributes(prompt=prompt):
+                child1 = langfuse_client.start_observation(name="child-span-1")
+                child1.end()
+
+                child2 = langfuse_client.start_observation(
+                    name="child-span-2", as_type="generation"
+                )
+                child2.end()
+
+        for name in ("child-span-1", "child-span-2"):
+            child_span = self.get_span_by_name(memory_exporter, name)
+            self.verify_span_attribute(
+                child_span,
+                LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_NAME,
+                "test-prompt",
+            )
+            self.verify_span_attribute(
+                child_span,
+                LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_VERSION,
+                3,
+            )
+
+    def test_prompt_dict_propagates_to_child_spans(
+        self, langfuse_client, memory_exporter
+    ):
+        """Verify a plain dict with name and version keys is supported."""
+        with langfuse_client.start_as_current_observation(name="parent-span"):
+            with propagate_attributes(prompt={"name": "dict-prompt", "version": 7}):
+                child = langfuse_client.start_observation(name="child-span")
+                child.end()
+
+        child_span = self.get_span_by_name(memory_exporter, "child-span")
+        self.verify_span_attribute(
+            child_span,
+            LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_NAME,
+            "dict-prompt",
+        )
+        self.verify_span_attribute(
+            child_span,
+            LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_VERSION,
+            7,
+        )
+
+    def test_prompt_duck_typed_object_supported(self, langfuse_client, memory_exporter):
+        """Verify any object exposing name and version attributes is supported."""
+
+        class MyPrompt:
+            name = "duck-prompt"
+            version = 2
+
+        with langfuse_client.start_as_current_observation(name="parent-span"):
+            with propagate_attributes(prompt=MyPrompt()):
+                child = langfuse_client.start_observation(name="child-span")
+                child.end()
+
+        child_span = self.get_span_by_name(memory_exporter, "child-span")
+        self.verify_span_attribute(
+            child_span,
+            LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_NAME,
+            "duck-prompt",
+        )
+        self.verify_span_attribute(
+            child_span,
+            LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_VERSION,
+            2,
+        )
+
+    def test_prompt_version_digit_string_coerced_to_int(
+        self, langfuse_client, memory_exporter
+    ):
+        """Verify a numeric string version is coerced to an integer."""
+        with propagate_attributes(prompt={"name": "prompt", "version": "5"}):
+            child = langfuse_client.start_observation(name="child-span")
+            child.end()
+
+        child_span = self.get_span_by_name(memory_exporter, "child-span")
+        self.verify_span_attribute(
+            child_span,
+            LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_VERSION,
+            5,
+        )
+
+    def test_fallback_prompt_not_linked(self, langfuse_client, memory_exporter):
+        """Verify fallback prompts are never linked."""
+        prompt = self._make_prompt_client(is_fallback=True)
+
+        with propagate_attributes(prompt=prompt):
+            child = langfuse_client.start_observation(name="child-span")
+            child.end()
+
+        child_span = self.get_span_by_name(memory_exporter, "child-span")
+        self.verify_missing_attribute(
+            child_span, LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_NAME
+        )
+        self.verify_missing_attribute(
+            child_span, LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_VERSION
+        )
+
+    def test_prompt_without_name_dropped(self, langfuse_client, memory_exporter):
+        """Verify a prompt without a valid name is dropped entirely."""
+        with propagate_attributes(prompt={"version": 3}):
+            child = langfuse_client.start_observation(name="child-span")
+            child.end()
+
+        child_span = self.get_span_by_name(memory_exporter, "child-span")
+        self.verify_missing_attribute(
+            child_span, LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_NAME
+        )
+        self.verify_missing_attribute(
+            child_span, LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_VERSION
+        )
+
+    def test_prompt_without_valid_version_dropped(
+        self, langfuse_client, memory_exporter
+    ):
+        """Verify a prompt without an integer version is dropped entirely."""
+        with propagate_attributes(prompt={"name": "prompt", "version": "latest"}):
+            child = langfuse_client.start_observation(name="child-span")
+            child.end()
+
+        child_span = self.get_span_by_name(memory_exporter, "child-span")
+        self.verify_missing_attribute(
+            child_span, LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_NAME
+        )
+        self.verify_missing_attribute(
+            child_span, LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_VERSION
+        )
+
+    def test_explicit_prompt_takes_precedence_over_propagated(
+        self, langfuse_client, memory_exporter
+    ):
+        """Verify an explicit prompt on an observation wins over the propagated one."""
+        propagated = self._make_prompt_client(name="propagated-prompt", version=1)
+        explicit = self._make_prompt_client(name="explicit-prompt", version=9)
+
+        with propagate_attributes(prompt=propagated):
+            child = langfuse_client.start_observation(
+                name="explicit-child", as_type="generation", prompt=explicit
+            )
+            child.end()
+
+            other = langfuse_client.start_observation(name="propagated-child")
+            other.end()
+
+        explicit_span = self.get_span_by_name(memory_exporter, "explicit-child")
+        self.verify_span_attribute(
+            explicit_span,
+            LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_NAME,
+            "explicit-prompt",
+        )
+        self.verify_span_attribute(
+            explicit_span,
+            LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_VERSION,
+            9,
+        )
+
+        propagated_span = self.get_span_by_name(memory_exporter, "propagated-child")
+        self.verify_span_attribute(
+            propagated_span,
+            LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_NAME,
+            "propagated-prompt",
+        )
+
+    def test_nested_prompt_inner_overwrites(self, langfuse_client, memory_exporter):
+        """Verify a nested propagated prompt shadows the outer one within its scope."""
+        with propagate_attributes(prompt={"name": "outer-prompt", "version": 1}):
+            with propagate_attributes(prompt={"name": "inner-prompt", "version": 2}):
+                inner = langfuse_client.start_observation(name="inner-span")
+                inner.end()
+
+            outer = langfuse_client.start_observation(name="outer-span")
+            outer.end()
+
+        inner_span = self.get_span_by_name(memory_exporter, "inner-span")
+        self.verify_span_attribute(
+            inner_span,
+            LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_NAME,
+            "inner-prompt",
+        )
+        self.verify_span_attribute(
+            inner_span,
+            LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_VERSION,
+            2,
+        )
+
+        outer_span = self.get_span_by_name(memory_exporter, "outer-span")
+        self.verify_span_attribute(
+            outer_span,
+            LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_NAME,
+            "outer-prompt",
+        )
+
+    def test_prompt_propagates_via_baggage(self, langfuse_client, memory_exporter):
+        """Verify prompt propagates through baggage with version restored as int."""
+        with propagate_attributes(
+            prompt={"name": "baggage-prompt", "version": 4},
+            as_baggage=True,
+        ):
+            child = langfuse_client.start_observation(name="child-span")
+            child.end()
+
+        child_span = self.get_span_by_name(memory_exporter, "child-span")
+        self.verify_span_attribute(
+            child_span,
+            LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_NAME,
+            "baggage-prompt",
+        )
+        self.verify_span_attribute(
+            child_span,
+            LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_VERSION,
+            4,
+        )
+
+    def test_prompt_composes_with_outer_propagated_attributes(
+        self, langfuse_client, memory_exporter
+    ):
+        """Verify a nested prompt-only context preserves outer attributes."""
+        with propagate_attributes(session_id="session_abc", user_id="user_123"):
+            with propagate_attributes(prompt={"name": "my-prompt", "version": 3}):
+                inner = langfuse_client.start_observation(name="inner-span")
+                inner.end()
+
+            after = langfuse_client.start_observation(name="after-span")
+            after.end()
+
+        # Inner span has outer session/user attributes AND the prompt
+        inner_span = self.get_span_by_name(memory_exporter, "inner-span")
+        self.verify_span_attribute(
+            inner_span, LangfuseOtelSpanAttributes.TRACE_SESSION_ID, "session_abc"
+        )
+        self.verify_span_attribute(
+            inner_span, LangfuseOtelSpanAttributes.TRACE_USER_ID, "user_123"
+        )
+        self.verify_span_attribute(
+            inner_span,
+            LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_NAME,
+            "my-prompt",
+        )
+        self.verify_span_attribute(
+            inner_span,
+            LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_VERSION,
+            3,
+        )
+
+        # After the inner context exits, the prompt is gone but outer attributes remain
+        after_span = self.get_span_by_name(memory_exporter, "after-span")
+        self.verify_span_attribute(
+            after_span, LangfuseOtelSpanAttributes.TRACE_SESSION_ID, "session_abc"
+        )
+        self.verify_missing_attribute(
+            after_span, LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_NAME
+        )
+
+
+class TestPropagatedSkills(TestPropagateAttributesBase):
+    def test_catalog_replaces_inherited_and_updates_current_span(
+        self, langfuse_client, memory_exporter
+    ):
+        outer = [{"name": "refund", "version": 2, "future_field": {"enabled": True}}]
+        with propagate_attributes(skills_available=outer):
+            with langfuse_client.start_as_current_observation(name="parent"):
+                with propagate_attributes(skills_available=[]):
+                    langfuse_client.start_observation(name="cleared").end()
+                langfuse_client.start_observation(name="restored").end()
+        langfuse_client.start_observation(name="outside").end()
+        for name in ("parent", "cleared"):
+            _assert_json_attribute(
+                self.get_span_by_name(memory_exporter, name),
+                LangfuseOtelSpanAttributes.OBSERVATION_SKILLS_AVAILABLE,
+                [],
+            )
+        _assert_json_attribute(
+            self.get_span_by_name(memory_exporter, "restored"),
+            LangfuseOtelSpanAttributes.OBSERVATION_SKILLS_AVAILABLE,
+            outer,
+        )
+        self.verify_missing_attribute(
+            self.get_span_by_name(memory_exporter, "outside"),
+            LangfuseOtelSpanAttributes.OBSERVATION_SKILLS_AVAILABLE,
+        )
+
+    @pytest.mark.parametrize("skills", [[{"name": "refund"}], []])
+    def test_propagation_updates_current_observation_skills(
+        self, langfuse_client, memory_exporter, skills
+    ):
+        with propagate_attributes(skills_available=[{"name": "outer"}]):
+            with langfuse_client.start_as_current_observation(name="parent") as parent:
+                with propagate_attributes(skills_available=skills):
+                    assert (
+                        json.loads(
+                            parent._otel_span.attributes[
+                                LangfuseOtelSpanAttributes.OBSERVATION_SKILLS_AVAILABLE
+                            ]
+                        )
+                        == skills
+                    )
+                    langfuse_client.start_observation(name="child").end()
+        for name in ("parent", "child"):
+            _assert_json_attribute(
+                self.get_span_by_name(memory_exporter, name),
+                LangfuseOtelSpanAttributes.OBSERVATION_SKILLS_AVAILABLE,
+                skills,
+            )
+
+    def test_skills_baggage_is_read_but_not_written(self):
+        with propagate_attributes(
+            skills_available=[{"name": "local"}],
+            attach_skills=True,
+            as_baggage=True,
+        ):
+            assert not any("skills" in key for key in baggage.get_all())
+        incoming = baggage.set_baggage(
+            "langfuse_skills_available", '[{"name":"remote"}]'
+        )
+        assert _get_propagated_attributes_from_context(incoming) == {
+            LangfuseOtelSpanAttributes.OBSERVATION_SKILLS_AVAILABLE: '[{"name":"remote"}]'
+        }
+        assert not _get_propagated_attributes_from_context(context.get_current())
+
+    def test_invalid_serialization_keeps_outer_catalog(
+        self, langfuse_client, memory_exporter, caplog
+    ):
+        with propagate_attributes(skills_available=[{"name": "outer"}]):
+            with propagate_attributes(
+                skills_available=[{"name": "bad", "extra": object()}]
+            ):
+                langfuse_client.start_observation(name="child").end()
+        _assert_json_attribute(
+            self.get_span_by_name(memory_exporter, "child"),
+            LangfuseOtelSpanAttributes.OBSERVATION_SKILLS_AVAILABLE,
+            [{"name": "outer"}],
+        )
+        assert "Failed to serialize available skills" in caplog.text

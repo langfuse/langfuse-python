@@ -18,20 +18,25 @@ if typing.TYPE_CHECKING:
     )
     from .comments.client import AsyncCommentsClient, CommentsClient
     from .dataset_items.client import AsyncDatasetItemsClient, DatasetItemsClient
-    from .dataset_run_items.client import (
-        AsyncDatasetRunItemsClient,
-        DatasetRunItemsClient,
-    )
     from .datasets.client import AsyncDatasetsClient, DatasetsClient
+    from .evaluation_rules.client import (
+        AsyncEvaluationRulesClient,
+        EvaluationRulesClient,
+    )
+    from .evaluators.client import AsyncEvaluatorsClient, EvaluatorsClient
+    from .experiments.client import AsyncExperimentsClient, ExperimentsClient
+    from .feedback.client import AsyncFeedbackClient, FeedbackClient
     from .health.client import AsyncHealthClient, HealthClient
-    from .ingestion.client import AsyncIngestionClient, IngestionClient
-    from .legacy.client import AsyncLegacyClient, LegacyClient
     from .llm_connections.client import AsyncLlmConnectionsClient, LlmConnectionsClient
     from .media.client import AsyncMediaClient, MediaClient
     from .metrics.client import AsyncMetricsClient, MetricsClient
     from .models.client import AsyncModelsClient, ModelsClient
     from .observations.client import AsyncObservationsClient, ObservationsClient
     from .opentelemetry.client import AsyncOpentelemetryClient, OpentelemetryClient
+    from .organization_models.client import (
+        AsyncOrganizationModelsClient,
+        OrganizationModelsClient,
+    )
     from .organizations.client import AsyncOrganizationsClient, OrganizationsClient
     from .projects.client import AsyncProjectsClient, ProjectsClient
     from .prompt_version.client import AsyncPromptVersionClient, PromptVersionClient
@@ -39,8 +44,9 @@ if typing.TYPE_CHECKING:
     from .scim.client import AsyncScimClient, ScimClient
     from .score_configs.client import AsyncScoreConfigsClient, ScoreConfigsClient
     from .scores.client import AsyncScoresClient, ScoresClient
-    from .sessions.client import AsyncSessionsClient, SessionsClient
+    from .skills.client import AsyncSkillsClient, SkillsClient
     from .trace.client import AsyncTraceClient, TraceClient
+    from .unstable.client import AsyncUnstableClient, UnstableClient
 
 
 class LangfuseAPI:
@@ -127,17 +133,19 @@ class LangfuseAPI:
         ] = None
         self._comments: typing.Optional[CommentsClient] = None
         self._dataset_items: typing.Optional[DatasetItemsClient] = None
-        self._dataset_run_items: typing.Optional[DatasetRunItemsClient] = None
         self._datasets: typing.Optional[DatasetsClient] = None
+        self._evaluation_rules: typing.Optional[EvaluationRulesClient] = None
+        self._evaluators: typing.Optional[EvaluatorsClient] = None
+        self._experiments: typing.Optional[ExperimentsClient] = None
+        self._feedback: typing.Optional[FeedbackClient] = None
         self._health: typing.Optional[HealthClient] = None
-        self._ingestion: typing.Optional[IngestionClient] = None
-        self._legacy: typing.Optional[LegacyClient] = None
         self._llm_connections: typing.Optional[LlmConnectionsClient] = None
         self._media: typing.Optional[MediaClient] = None
         self._metrics: typing.Optional[MetricsClient] = None
         self._models: typing.Optional[ModelsClient] = None
         self._observations: typing.Optional[ObservationsClient] = None
         self._opentelemetry: typing.Optional[OpentelemetryClient] = None
+        self._organization_models: typing.Optional[OrganizationModelsClient] = None
         self._organizations: typing.Optional[OrganizationsClient] = None
         self._projects: typing.Optional[ProjectsClient] = None
         self._prompt_version: typing.Optional[PromptVersionClient] = None
@@ -145,8 +153,9 @@ class LangfuseAPI:
         self._scim: typing.Optional[ScimClient] = None
         self._score_configs: typing.Optional[ScoreConfigsClient] = None
         self._scores: typing.Optional[ScoresClient] = None
-        self._sessions: typing.Optional[SessionsClient] = None
+        self._skills: typing.Optional[SkillsClient] = None
         self._trace: typing.Optional[TraceClient] = None
+        self._unstable: typing.Optional[UnstableClient] = None
 
     @property
     def annotation_queues(self):
@@ -187,16 +196,6 @@ class LangfuseAPI:
         return self._dataset_items
 
     @property
-    def dataset_run_items(self):
-        if self._dataset_run_items is None:
-            from .dataset_run_items.client import DatasetRunItemsClient  # noqa: E402
-
-            self._dataset_run_items = DatasetRunItemsClient(
-                client_wrapper=self._client_wrapper
-            )
-        return self._dataset_run_items
-
-    @property
     def datasets(self):
         if self._datasets is None:
             from .datasets.client import DatasetsClient  # noqa: E402
@@ -205,28 +204,46 @@ class LangfuseAPI:
         return self._datasets
 
     @property
+    def evaluation_rules(self):
+        if self._evaluation_rules is None:
+            from .evaluation_rules.client import EvaluationRulesClient  # noqa: E402
+
+            self._evaluation_rules = EvaluationRulesClient(
+                client_wrapper=self._client_wrapper
+            )
+        return self._evaluation_rules
+
+    @property
+    def evaluators(self):
+        if self._evaluators is None:
+            from .evaluators.client import EvaluatorsClient  # noqa: E402
+
+            self._evaluators = EvaluatorsClient(client_wrapper=self._client_wrapper)
+        return self._evaluators
+
+    @property
+    def experiments(self):
+        if self._experiments is None:
+            from .experiments.client import ExperimentsClient  # noqa: E402
+
+            self._experiments = ExperimentsClient(client_wrapper=self._client_wrapper)
+        return self._experiments
+
+    @property
+    def feedback(self):
+        if self._feedback is None:
+            from .feedback.client import FeedbackClient  # noqa: E402
+
+            self._feedback = FeedbackClient(client_wrapper=self._client_wrapper)
+        return self._feedback
+
+    @property
     def health(self):
         if self._health is None:
             from .health.client import HealthClient  # noqa: E402
 
             self._health = HealthClient(client_wrapper=self._client_wrapper)
         return self._health
-
-    @property
-    def ingestion(self):
-        if self._ingestion is None:
-            from .ingestion.client import IngestionClient  # noqa: E402
-
-            self._ingestion = IngestionClient(client_wrapper=self._client_wrapper)
-        return self._ingestion
-
-    @property
-    def legacy(self):
-        if self._legacy is None:
-            from .legacy.client import LegacyClient  # noqa: E402
-
-            self._legacy = LegacyClient(client_wrapper=self._client_wrapper)
-        return self._legacy
 
     @property
     def llm_connections(self):
@@ -279,6 +296,16 @@ class LangfuseAPI:
                 client_wrapper=self._client_wrapper
             )
         return self._opentelemetry
+
+    @property
+    def organization_models(self):
+        if self._organization_models is None:
+            from .organization_models.client import OrganizationModelsClient  # noqa: E402
+
+            self._organization_models = OrganizationModelsClient(
+                client_wrapper=self._client_wrapper
+            )
+        return self._organization_models
 
     @property
     def organizations(self):
@@ -343,12 +370,12 @@ class LangfuseAPI:
         return self._scores
 
     @property
-    def sessions(self):
-        if self._sessions is None:
-            from .sessions.client import SessionsClient  # noqa: E402
+    def skills(self):
+        if self._skills is None:
+            from .skills.client import SkillsClient  # noqa: E402
 
-            self._sessions = SessionsClient(client_wrapper=self._client_wrapper)
-        return self._sessions
+            self._skills = SkillsClient(client_wrapper=self._client_wrapper)
+        return self._skills
 
     @property
     def trace(self):
@@ -357,6 +384,14 @@ class LangfuseAPI:
 
             self._trace = TraceClient(client_wrapper=self._client_wrapper)
         return self._trace
+
+    @property
+    def unstable(self):
+        if self._unstable is None:
+            from .unstable.client import UnstableClient  # noqa: E402
+
+            self._unstable = UnstableClient(client_wrapper=self._client_wrapper)
+        return self._unstable
 
 
 class AsyncLangfuseAPI:
@@ -443,17 +478,19 @@ class AsyncLangfuseAPI:
         ] = None
         self._comments: typing.Optional[AsyncCommentsClient] = None
         self._dataset_items: typing.Optional[AsyncDatasetItemsClient] = None
-        self._dataset_run_items: typing.Optional[AsyncDatasetRunItemsClient] = None
         self._datasets: typing.Optional[AsyncDatasetsClient] = None
+        self._evaluation_rules: typing.Optional[AsyncEvaluationRulesClient] = None
+        self._evaluators: typing.Optional[AsyncEvaluatorsClient] = None
+        self._experiments: typing.Optional[AsyncExperimentsClient] = None
+        self._feedback: typing.Optional[AsyncFeedbackClient] = None
         self._health: typing.Optional[AsyncHealthClient] = None
-        self._ingestion: typing.Optional[AsyncIngestionClient] = None
-        self._legacy: typing.Optional[AsyncLegacyClient] = None
         self._llm_connections: typing.Optional[AsyncLlmConnectionsClient] = None
         self._media: typing.Optional[AsyncMediaClient] = None
         self._metrics: typing.Optional[AsyncMetricsClient] = None
         self._models: typing.Optional[AsyncModelsClient] = None
         self._observations: typing.Optional[AsyncObservationsClient] = None
         self._opentelemetry: typing.Optional[AsyncOpentelemetryClient] = None
+        self._organization_models: typing.Optional[AsyncOrganizationModelsClient] = None
         self._organizations: typing.Optional[AsyncOrganizationsClient] = None
         self._projects: typing.Optional[AsyncProjectsClient] = None
         self._prompt_version: typing.Optional[AsyncPromptVersionClient] = None
@@ -461,8 +498,9 @@ class AsyncLangfuseAPI:
         self._scim: typing.Optional[AsyncScimClient] = None
         self._score_configs: typing.Optional[AsyncScoreConfigsClient] = None
         self._scores: typing.Optional[AsyncScoresClient] = None
-        self._sessions: typing.Optional[AsyncSessionsClient] = None
+        self._skills: typing.Optional[AsyncSkillsClient] = None
         self._trace: typing.Optional[AsyncTraceClient] = None
+        self._unstable: typing.Optional[AsyncUnstableClient] = None
 
     @property
     def annotation_queues(self):
@@ -505,16 +543,6 @@ class AsyncLangfuseAPI:
         return self._dataset_items
 
     @property
-    def dataset_run_items(self):
-        if self._dataset_run_items is None:
-            from .dataset_run_items.client import AsyncDatasetRunItemsClient  # noqa: E402
-
-            self._dataset_run_items = AsyncDatasetRunItemsClient(
-                client_wrapper=self._client_wrapper
-            )
-        return self._dataset_run_items
-
-    @property
     def datasets(self):
         if self._datasets is None:
             from .datasets.client import AsyncDatasetsClient  # noqa: E402
@@ -523,28 +551,50 @@ class AsyncLangfuseAPI:
         return self._datasets
 
     @property
+    def evaluation_rules(self):
+        if self._evaluation_rules is None:
+            from .evaluation_rules.client import AsyncEvaluationRulesClient  # noqa: E402
+
+            self._evaluation_rules = AsyncEvaluationRulesClient(
+                client_wrapper=self._client_wrapper
+            )
+        return self._evaluation_rules
+
+    @property
+    def evaluators(self):
+        if self._evaluators is None:
+            from .evaluators.client import AsyncEvaluatorsClient  # noqa: E402
+
+            self._evaluators = AsyncEvaluatorsClient(
+                client_wrapper=self._client_wrapper
+            )
+        return self._evaluators
+
+    @property
+    def experiments(self):
+        if self._experiments is None:
+            from .experiments.client import AsyncExperimentsClient  # noqa: E402
+
+            self._experiments = AsyncExperimentsClient(
+                client_wrapper=self._client_wrapper
+            )
+        return self._experiments
+
+    @property
+    def feedback(self):
+        if self._feedback is None:
+            from .feedback.client import AsyncFeedbackClient  # noqa: E402
+
+            self._feedback = AsyncFeedbackClient(client_wrapper=self._client_wrapper)
+        return self._feedback
+
+    @property
     def health(self):
         if self._health is None:
             from .health.client import AsyncHealthClient  # noqa: E402
 
             self._health = AsyncHealthClient(client_wrapper=self._client_wrapper)
         return self._health
-
-    @property
-    def ingestion(self):
-        if self._ingestion is None:
-            from .ingestion.client import AsyncIngestionClient  # noqa: E402
-
-            self._ingestion = AsyncIngestionClient(client_wrapper=self._client_wrapper)
-        return self._ingestion
-
-    @property
-    def legacy(self):
-        if self._legacy is None:
-            from .legacy.client import AsyncLegacyClient  # noqa: E402
-
-            self._legacy = AsyncLegacyClient(client_wrapper=self._client_wrapper)
-        return self._legacy
 
     @property
     def llm_connections(self):
@@ -599,6 +649,16 @@ class AsyncLangfuseAPI:
                 client_wrapper=self._client_wrapper
             )
         return self._opentelemetry
+
+    @property
+    def organization_models(self):
+        if self._organization_models is None:
+            from .organization_models.client import AsyncOrganizationModelsClient  # noqa: E402
+
+            self._organization_models = AsyncOrganizationModelsClient(
+                client_wrapper=self._client_wrapper
+            )
+        return self._organization_models
 
     @property
     def organizations(self):
@@ -663,12 +723,12 @@ class AsyncLangfuseAPI:
         return self._scores
 
     @property
-    def sessions(self):
-        if self._sessions is None:
-            from .sessions.client import AsyncSessionsClient  # noqa: E402
+    def skills(self):
+        if self._skills is None:
+            from .skills.client import AsyncSkillsClient  # noqa: E402
 
-            self._sessions = AsyncSessionsClient(client_wrapper=self._client_wrapper)
-        return self._sessions
+            self._skills = AsyncSkillsClient(client_wrapper=self._client_wrapper)
+        return self._skills
 
     @property
     def trace(self):
@@ -677,3 +737,11 @@ class AsyncLangfuseAPI:
 
             self._trace = AsyncTraceClient(client_wrapper=self._client_wrapper)
         return self._trace
+
+    @property
+    def unstable(self):
+        if self._unstable is None:
+            from .unstable.client import AsyncUnstableClient  # noqa: E402
+
+            self._unstable = AsyncUnstableClient(client_wrapper=self._client_wrapper)
+        return self._unstable

@@ -1,9 +1,11 @@
 from collections import OrderedDict
+from contextlib import contextmanager
 from contextvars import Token
 from dataclasses import dataclass, field
 from typing import (
     Any,
     Dict,
+    Iterator,
     List,
     Literal,
     Optional,
@@ -23,7 +25,11 @@ from langfuse import propagate_attributes
 from langfuse._client.attributes import LangfuseOtelSpanAttributes
 from langfuse._client.client import Langfuse
 from langfuse._client.get_client import get_client
-from langfuse._client.propagation import _detach_context_token_safely
+from langfuse._client.propagation import (
+    _detach_context_token_safely,
+    _get_propagated_context_key,
+    propagated_keys,
+)
 from langfuse._client.span import (
     LangfuseAgent,
     LangfuseChain,
@@ -33,55 +39,30 @@ from langfuse._client.span import (
     LangfuseTool,
 )
 from langfuse._utils import _get_timestamp
-from langfuse.langchain.utils import _extract_model_name
+from langfuse.langchain.utils import _extract_model_name, _normalize_tool_definition
 from langfuse.logger import langfuse_logger
 from langfuse.types import TraceContext
 
 try:
-    import langchain
-
-    if langchain.__version__.startswith("1"):
-        # Langchain v1
-        from langchain_core.agents import AgentAction, AgentFinish
-        from langchain_core.callbacks import (
-            BaseCallbackHandler as LangchainBaseCallbackHandler,
-        )
-        from langchain_core.documents import Document
-        from langchain_core.messages import (
-            AIMessage,
-            BaseMessage,
-            ChatMessage,
-            FunctionMessage,
-            HumanMessage,
-            SystemMessage,
-            ToolMessage,
-        )
-        from langchain_core.outputs import ChatGeneration, LLMResult
-
-    else:
-        # Langchain v0
-        from langchain.callbacks.base import (  # type: ignore
-            BaseCallbackHandler as LangchainBaseCallbackHandler,
-        )
-        from langchain.schema.agent import AgentAction, AgentFinish  # type: ignore
-        from langchain.schema.document import Document  # type: ignore
-        from langchain_core.messages import (
-            AIMessage,
-            BaseMessage,
-            ChatMessage,
-            FunctionMessage,
-            HumanMessage,
-            SystemMessage,
-            ToolMessage,
-        )
-        from langchain_core.outputs import (
-            ChatGeneration,
-            LLMResult,
-        )
+    from langchain_core.agents import AgentAction, AgentFinish
+    from langchain_core.callbacks import (
+        BaseCallbackHandler as LangchainBaseCallbackHandler,
+    )
+    from langchain_core.documents import Document
+    from langchain_core.messages import (
+        AIMessage,
+        BaseMessage,
+        ChatMessage,
+        FunctionMessage,
+        HumanMessage,
+        SystemMessage,
+        ToolMessage,
+    )
+    from langchain_core.outputs import ChatGeneration, LLMResult
 
 except ImportError:
     raise ModuleNotFoundError(
-        "Please install langchain to use the Langfuse langchain integration: 'pip install langchain'"
+        "Please install langchain-core>=1 to use the Langfuse langchain integration: 'pip install \"langchain-core>=1\"'"
     )
 
 LANGSMITH_TAG_HIDDEN: str = "langsmith:hidden"
@@ -115,6 +96,7 @@ class _RootRunState:
     run_ids: Set[UUID] = field(default_factory=set)
     resume_key: Optional[str] = None
     propagation_context_manager: Optional[_AgnosticContextManager] = None
+    propagation_context: Optional[context.Context] = None
 
 
 class _PendingResumeTraceContextStore:
@@ -201,7 +183,7 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
     ) -> Any:
         """Run on new LLM token. Only available when streaming is enabled."""
         langfuse_logger.debug(
-            f"on llm new token: run_id: {run_id} parent_run_id: {parent_run_id}"
+            "on llm new token: run_id: %s parent_run_id: %s", run_id, parent_run_id
         )
         if (
             run_id in self._runs
@@ -605,6 +587,9 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
 
                 propagation_context_manager.__enter__()
 
+                if root_run_state is not None:
+                    root_run_state.propagation_context = context.get_current()
+
             obs = self._get_parent_observation(parent_run_id)
             if isinstance(obs, Langfuse):
                 resume_key, trace_context = self._take_root_trace_context(
@@ -622,16 +607,17 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
                     ),
                 )
             else:
-                span = obs.start_observation(
-                    name=span_name,
-                    as_type=observation_type,
-                    metadata=span_metadata,
-                    input=inputs,
-                    level=cast(
-                        Literal["DEBUG", "DEFAULT", "WARNING", "ERROR"] | None,
-                        span_level,
-                    ),
-                )
+                with self._use_root_propagated_attributes(run_id):
+                    span = obs.start_observation(
+                        name=span_name,
+                        as_type=observation_type,
+                        metadata=span_metadata,
+                        input=inputs,
+                        level=cast(
+                            Literal["DEBUG", "DEFAULT", "WARNING", "ERROR"] | None,
+                            span_level,
+                        ),
+                    )
 
             self._attach_observation(run_id, span)
 
@@ -877,6 +863,8 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
         except Exception as e:
             langfuse_logger.exception(e)
         finally:
+            self._deregister_langfuse_prompt(run_id)
+
             if parent_run_id is None:
                 self._exit_propagation_context(run_id)
                 self._reset(run_id)
@@ -962,6 +950,9 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
                 "on_tool_start", run_id, parent_run_id, input_str=input_str
             )
 
+            structured_input = kwargs.get("inputs")
+            tool_input = structured_input if structured_input is not None else input_str
+
             meta = self._get_langchain_observation_metadata(
                 parent_run_id=parent_run_id,
                 tags=tags,
@@ -972,7 +963,11 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
                 meta = {}
 
             meta.update(
-                {key: value for key, value in kwargs.items() if value is not None}
+                {
+                    key: value
+                    for key, value in kwargs.items()
+                    if value is not None and key != "inputs"
+                }
             )
 
             observation_type = self._get_observation_type_from_serialized(
@@ -985,18 +980,21 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
                     trace_context=self._trace_context,
                     name=self.get_langchain_run_name(serialized, **kwargs),
                     as_type=observation_type,
-                    input=input_str,
+                    input=tool_input,
                     metadata=meta,
                     level="DEBUG" if tags and LANGSMITH_TAG_HIDDEN in tags else None,
                 )
             else:
-                span = parent_observation.start_observation(
-                    name=self.get_langchain_run_name(serialized, **kwargs),
-                    as_type=observation_type,
-                    input=input_str,
-                    metadata=meta,
-                    level="DEBUG" if tags and LANGSMITH_TAG_HIDDEN in tags else None,
-                )
+                with self._use_root_propagated_attributes(run_id):
+                    span = parent_observation.start_observation(
+                        name=self.get_langchain_run_name(serialized, **kwargs),
+                        as_type=observation_type,
+                        input=tool_input,
+                        metadata=meta,
+                        level="DEBUG"
+                        if tags and LANGSMITH_TAG_HIDDEN in tags
+                        else None,
+                    )
 
             self._attach_observation(run_id, span)
 
@@ -1045,16 +1043,17 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
                     ),
                 )
             else:
-                span = parent_observation.start_observation(
-                    name=span_name,
-                    as_type=observation_type,
-                    metadata=span_metadata,
-                    input=query,
-                    level=cast(
-                        Optional[Literal["DEBUG", "DEFAULT", "WARNING", "ERROR"]],
-                        span_level,
-                    ),
-                )
+                with self._use_root_propagated_attributes(run_id):
+                    span = parent_observation.start_observation(
+                        name=span_name,
+                        as_type=observation_type,
+                        metadata=span_metadata,
+                        input=query,
+                        level=cast(
+                            Optional[Literal["DEBUG", "DEFAULT", "WARNING", "ERROR"]],
+                            span_level,
+                        ),
+                    )
 
             self._attach_observation(run_id, span)
 
@@ -1091,7 +1090,7 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
 
     def on_tool_end(
         self,
-        output: str,
+        output: Any,
         *,
         run_id: UUID,
         parent_run_id: Optional[UUID] = None,
@@ -1105,10 +1104,24 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
             if observation is not None:
                 if parent_run_id is None:
                     self._clear_root_run_resume_key(run_id)
-                observation.update(
-                    output=output,
-                    input=kwargs.get("inputs"),
-                ).end()
+
+                update_kwargs: Dict[str, Any] = {
+                    "output": output,
+                    "input": kwargs.get("inputs"),
+                }
+
+                if (
+                    isinstance(output, ToolMessage)
+                    and getattr(output, "status", None) == "error"
+                ):
+                    update_kwargs["level"] = "ERROR"
+                    update_kwargs["status_message"] = (
+                        output.content
+                        if isinstance(output.content, str)
+                        else str(output.content)
+                    )
+
+                observation.update(**update_kwargs).end()
 
         except Exception as e:
             langfuse_logger.exception(e)
@@ -1168,7 +1181,12 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
         try:
             tools = kwargs.get("invocation_params", {}).get("tools", None)
             if tools and isinstance(tools, list):
-                prompts.extend([{"role": "tool", "content": tool} for tool in tools])
+                prompts.extend(
+                    [
+                        {"role": "tool", "content": _normalize_tool_definition(tool)}
+                        for tool in tools
+                    ]
+                )
 
             model_name = self._parse_model_and_log_errors(
                 serialized=serialized, metadata=metadata, kwargs=kwargs
@@ -1216,9 +1234,10 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
                     **content,
                 )  # type: ignore
             else:
-                generation = parent_observation.start_observation(
-                    as_type="generation", **content
-                )  # type: ignore
+                with self._use_root_propagated_attributes(run_id):
+                    generation = parent_observation.start_observation(
+                        as_type="generation", **content
+                    )  # type: ignore
             self._attach_observation(run_id, generation)
 
             self.last_trace_id = self._runs[run_id].trace_id
@@ -1318,7 +1337,6 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
             if generation is not None:
                 generation.update(
                     output=extracted_response,
-                    usage=llm_usage,
                     usage_details=llm_usage,
                     input=kwargs.get("inputs"),
                     model=model,
@@ -1369,6 +1387,8 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
         except Exception as e:
             langfuse_logger.exception(e)
         finally:
+            self._updated_completion_start_time_memo.discard(run_id)
+
             if parent_run_id is None:
                 self._reset(run_id)
 
@@ -1384,6 +1404,59 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
 
         for run_id in root_run_state.run_ids:
             self._run_states.pop(run_id, None)
+
+    @contextmanager
+    def _use_root_propagated_attributes(self, run_id: UUID) -> Iterator[None]:
+        # Async LangChain runs sync handlers in a copied context per callback, so
+        # attributes the root run propagated are missing when children start.
+        root_run_state = self._get_root_run_state(run_id)
+        root_context = (
+            root_run_state.propagation_context if root_run_state is not None else None
+        )
+
+        if root_context is None:
+            yield
+            return
+
+        current_context = context.get_current()
+        merged_context = current_context
+
+        for key in propagated_keys:
+            context_key = _get_propagated_context_key(key)
+            root_value = context.get_value(context_key, root_context)
+
+            if root_value is None:
+                continue
+
+            current_value = context.get_value(context_key, current_context)
+            merged_value: Any
+
+            if isinstance(root_value, dict) and isinstance(current_value, dict):
+                merged_value = root_value | current_value
+            elif isinstance(root_value, list) and isinstance(current_value, list):
+                merged_value = root_value + [
+                    item for item in current_value if item not in root_value
+                ]
+            elif current_value is None:
+                merged_value = root_value
+            else:
+                continue
+
+            if merged_value != current_value:
+                merged_context = context.set_value(
+                    context_key, merged_value, merged_context
+                )
+
+        if merged_context is current_context:
+            yield
+            return
+
+        token = context.attach(merged_context)
+
+        try:
+            yield
+        finally:
+            _detach_context_token_safely(token)
 
     def _exit_propagation_context(self, run_id: UUID) -> None:
         root_run_state = self._get_root_run_state(run_id)
@@ -1451,8 +1524,11 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
             message_dict = {"role": message.role, "content": message.content}
         else:
             raise ValueError(f"Got unknown type {message}")
-        if "name" in message.additional_kwargs:
-            message_dict["name"] = message.additional_kwargs["name"]
+        # LangChain stores the name on the message itself; older integrations
+        # put it in additional_kwargs.
+        name = message.name or message.additional_kwargs.get("name")
+        if name:
+            message_dict["name"] = name
 
         if message.additional_kwargs:
             message_dict["additional_kwargs"] = message.additional_kwargs  # type: ignore
@@ -1472,7 +1548,10 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
         **kwargs: Any,
     ) -> None:
         langfuse_logger.debug(
-            f"Event: {event_name}, run_id: {run_id}, parent_run_id: {parent_run_id}"
+            "Event: %s, run_id: %s, parent_run_id: %s",
+            event_name,
+            run_id,
+            parent_run_id,
         )
 
 
@@ -1588,8 +1667,25 @@ def _parse_usage_model(usage: Union[pydantic.BaseModel, dict]) -> Any:
                 if "output" in usage_model:
                     usage_model["output"] = max(0, usage_model["output"] - value)
 
-        # Vertex AI
+        # OpenAI / LiteLLM — prompt_tokens_details as dict
+        # e.g. {"cached_tokens": 12000}
         if "prompt_tokens_details" in usage_model and isinstance(
+            usage_model["prompt_tokens_details"], dict
+        ):
+            prompt_tokens_details = usage_model.pop("prompt_tokens_details")
+
+            for key, value in prompt_tokens_details.items():
+                if not isinstance(value, int):
+                    continue
+
+                usage_model[f"input_{key}"] = value
+
+                if "input" in usage_model:
+                    usage_model["input"] = max(0, usage_model["input"] - value)
+
+        # Vertex AI — prompt_tokens_details as list
+        # e.g. [{"modality": "text", "token_count": N}]
+        elif "prompt_tokens_details" in usage_model and isinstance(
             usage_model["prompt_tokens_details"], list
         ):
             prompt_tokens_details = usage_model.pop("prompt_tokens_details")
@@ -1646,6 +1742,28 @@ def _parse_usage_model(usage: Union[pydantic.BaseModel, dict]) -> Any:
                         usage_model[f"input_modality_{item['modality']}"] = max(
                             0, usage_model[f"input_modality_{item['modality']}"] - value
                         )
+
+        # Anthropic extended prompt caching — cache_creation is a nested dict
+        # keyed by cache tier, e.g. {"ephemeral_5m_input_tokens": 2048, "ephemeral_1h_input_tokens": 0}
+        if "cache_creation" in usage_model and isinstance(
+            usage_model["cache_creation"], dict
+        ):
+            cache_creation = usage_model.pop("cache_creation")
+            total_cache_creation_tokens = 0
+
+            for key, value in cache_creation.items():
+                if not isinstance(value, int):
+                    continue
+
+                usage_model[f"cache_creation_{key}"] = value
+                total_cache_creation_tokens += value
+
+            # Aggregate mirrors Anthropic's legacy cache_creation_input_tokens field;
+            # keep the API-provided value if it is already present
+            if total_cache_creation_tokens > 0:
+                usage_model.setdefault(
+                    "cache_creation_input_tokens", total_cache_creation_tokens
+                )
 
     usage_model = {k: v for k, v in usage_model.items() if isinstance(v, int)}
 

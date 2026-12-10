@@ -1,3 +1,4 @@
+import time
 from queue import Queue
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -6,6 +7,8 @@ import httpx
 import pytest
 
 from langfuse._task_manager.media_manager import MediaManager
+from langfuse.api import LangfuseAPI
+from langfuse.api.core.api_error import ApiError
 from langfuse.media import LangfuseMedia
 
 
@@ -23,6 +26,8 @@ def _upload_job() -> dict:
         "content_sha256_hash": "sha256hash",
         "trace_id": "trace-id",
         "observation_id": None,
+        "dataset_id": None,
+        "dataset_item_id": None,
         "field": "input",
     }
 
@@ -142,6 +147,18 @@ def test_find_and_process_media_valid_base64_uri_is_processed():
     assert not queue.empty()
 
 
+def test_upload_media_sync_rejects_invalid_media():
+    manager = MediaManager(
+        api_client=SimpleNamespace(media=Mock()),
+        httpx_client=Mock(),
+        media_upload_queue=Queue(),
+    )
+    media = LangfuseMedia()
+
+    with pytest.raises(ValueError, match="Cannot upload invalid LangfuseMedia"):
+        manager._upload_media_sync(media=media)
+
+
 def test_find_and_process_media_data_uri_without_comma_passes_through():
     queue = Queue()
     manager = MediaManager(
@@ -194,3 +211,131 @@ def test_find_and_process_media_sse_in_nested_structure_passes_through():
 
     assert result == data
     assert queue.empty()
+
+
+def test_find_and_process_media_gemini_inline_data_is_processed():
+    queue = Queue()
+    manager = MediaManager(
+        api_client=SimpleNamespace(media=Mock()),
+        httpx_client=Mock(),
+        media_upload_queue=queue,
+    )
+
+    data = {
+        "inline_data": {
+            "mime_type": "image/jpeg",
+            "data": "/9j/4AAQSkZJRgABAQAAAQABAAD/4QBARXhpZgAA",
+        }
+    }
+    result = manager._find_and_process_media(
+        data=data, trace_id="trace-id", observation_id=None, field="input"
+    )
+
+    assert isinstance(result["inline_data"]["data"], LangfuseMedia)
+    assert not queue.empty()
+
+
+def test_find_and_process_media_gemini_inline_data_camel_case_is_processed():
+    queue = Queue()
+    manager = MediaManager(
+        api_client=SimpleNamespace(media=Mock()),
+        httpx_client=Mock(),
+        media_upload_queue=queue,
+    )
+
+    data = {
+        "inlineData": {
+            "mimeType": "image/png",
+            "data": "iVBORw0KGgo=",
+        }
+    }
+    result = manager._find_and_process_media(
+        data=data, trace_id="trace-id", observation_id=None, field="input"
+    )
+
+    assert isinstance(result["inlineData"]["data"], LangfuseMedia)
+    assert not queue.empty()
+
+
+@pytest.mark.parametrize("inline_data_value", [b"image-bytes", 123, {"raw": "data"}])
+def test_find_and_process_media_gemini_inline_data_non_string_data_passes_through(
+    inline_data_value,
+):
+    queue = Queue()
+    manager = MediaManager(
+        api_client=SimpleNamespace(media=Mock()),
+        httpx_client=Mock(),
+        media_upload_queue=queue,
+    )
+
+    data = {
+        "inline_data": {
+            "mime_type": "image/jpeg",
+            "data": inline_data_value,
+        }
+    }
+    result = manager._find_and_process_media(
+        data=data, trace_id="trace-id", observation_id=None, field="input"
+    )
+
+    assert result == data
+    assert queue.empty()
+
+
+@pytest.mark.parametrize("status_code", [429, 503])
+def test_media_api_calls_do_not_multiply_client_retries(monkeypatch, status_code):
+    monkeypatch.setattr(time, "sleep", lambda _seconds: None)
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(status_code, json={})
+
+    api_client = LangfuseAPI(
+        base_url="http://test-host",
+        username="pk",
+        password="sk",
+        httpx_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    manager = MediaManager(
+        api_client=api_client,
+        httpx_client=Mock(),
+        media_upload_queue=Queue(),
+        max_retries=3,
+    )
+
+    with pytest.raises(ApiError):
+        manager._process_upload_media_job(data=_upload_job())
+
+    # max_retries=3 means 3 attempts in total, with no nested client retries
+    assert len(requests) == 3
+
+
+def test_media_api_calls_share_one_retry_budget_across_failure_kinds(monkeypatch):
+    monkeypatch.setattr(time, "sleep", lambda _seconds: None)
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if len(requests) % 2 == 0:
+            raise httpx.ConnectError("connection reset", request=request)
+
+        return httpx.Response(429, json={})
+
+    api_client = LangfuseAPI(
+        base_url="http://test-host",
+        username="pk",
+        password="sk",
+        httpx_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    manager = MediaManager(
+        api_client=api_client,
+        httpx_client=Mock(),
+        media_upload_queue=Queue(),
+        max_retries=3,
+    )
+
+    with pytest.raises(ApiError):
+        manager._process_upload_media_job(data=_upload_job())
+
+    assert len(requests) == 3

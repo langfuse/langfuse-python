@@ -6,7 +6,10 @@ and result formatting.
 """
 
 import asyncio
+import warnings
+from datetime import datetime
 from typing import (
+    TYPE_CHECKING,
     Any,
     Awaitable,
     Dict,
@@ -15,11 +18,16 @@ from typing import (
     Protocol,
     TypedDict,
     Union,
+    overload,
 )
 
 from langfuse.api import DatasetItem
 from langfuse.logger import langfuse_logger as logger
 from langfuse.types import ExperimentScoreType
+
+if TYPE_CHECKING:
+    from langfuse._client.client import Langfuse
+    from langfuse.batch_evaluation import CompositeEvaluatorFunction
 
 
 class LocalExperimentItem(TypedDict, total=False):
@@ -209,6 +217,14 @@ class Evaluation:
         self.config_id = config_id
 
 
+def _warn_deprecated_alias(old: str, new: str) -> None:
+    warnings.warn(
+        f"{old} is deprecated and will be removed in a future major version. Use {new} instead.",
+        DeprecationWarning,
+        stacklevel=3,
+    )
+
+
 class ExperimentItemResult:
     """Result structure for individual experiment items.
 
@@ -226,8 +242,8 @@ class ExperimentItemResult:
             contains a name, value, optional comment, and optional metadata.
         trace_id: Optional Langfuse trace ID for this item's execution. Used
             to link the experiment result with the detailed trace in Langfuse UI.
-        dataset_run_id: Optional dataset run ID if this item was part of a
-            Langfuse dataset. None for local experiments.
+        experiment_id: ID of the experiment run this item belongs to.
+        dataset_run_id: Deprecated alias of `experiment_id`.
 
     Examples:
         Accessing item result data:
@@ -268,7 +284,8 @@ class ExperimentItemResult:
         output: Any,
         evaluations: List[Evaluation],
         trace_id: Optional[str],
-        dataset_run_id: Optional[str],
+        experiment_id: Optional[str] = None,
+        dataset_run_id: Optional[str] = None,
     ):
         """Initialize an ExperimentItemResult with the provided data.
 
@@ -277,7 +294,9 @@ class ExperimentItemResult:
             output: The actual output produced by the task function for this item.
             evaluations: List of evaluation results for this item.
             trace_id: Optional Langfuse trace ID for this item's execution.
-            dataset_run_id: Optional dataset run ID if this item was part of a Langfuse dataset.
+            experiment_id: ID of the experiment run this item belongs to.
+            dataset_run_id: Deprecated alias of `experiment_id`. Used only when
+                `experiment_id` is not provided.
 
         Note:
             All arguments must be provided as keywords. Positional arguments will raise a TypeError.
@@ -286,7 +305,13 @@ class ExperimentItemResult:
         self.output = output
         self.evaluations = evaluations
         self.trace_id = trace_id
-        self.dataset_run_id = dataset_run_id
+        self.experiment_id = experiment_id or dataset_run_id
+
+    @property
+    def dataset_run_id(self) -> Optional[str]:
+        """Deprecated alias of `experiment_id`."""
+        _warn_deprecated_alias("ExperimentItemResult.dataset_run_id", "experiment_id")
+        return self.experiment_id
 
 
 class ExperimentResult:
@@ -305,10 +330,13 @@ class ExperimentResult:
         run_evaluations: List of aggregate evaluation results computed across all items,
             such as average scores, statistical summaries, or cross-item analyses.
         experiment_id: ID of the experiment run propagated across all items. For
-            Langfuse datasets, this matches the dataset run ID. For local experiments,
-            this is a stable SDK-generated identifier for the run.
-        dataset_run_id: Optional ID of the dataset run in Langfuse (when using Langfuse datasets).
-        dataset_run_url: Optional direct URL to view the experiment results in Langfuse UI.
+            Langfuse datasets, it is derived from the project, dataset and run name,
+            so re-running with the same `run_name` adds to the same experiment. For
+            local experiments, it is a random SDK-generated identifier for the run.
+        experiment_url: Optional direct URL to view the experiment results in the
+            Langfuse UI. None if the project ID could not be resolved.
+        dataset_run_id: Deprecated alias of `experiment_id`.
+        dataset_run_url: Deprecated alias of `experiment_url`.
 
     Examples:
         Basic usage with local dataset:
@@ -340,8 +368,8 @@ class ExperimentResult:
         )
 
         # View in Langfuse UI
-        if result.dataset_run_url:
-            print(f"View detailed results: {result.dataset_run_url}")
+        if result.experiment_url:
+            print(f"View detailed results: {result.experiment_url}")
         ```
 
         Formatted output:
@@ -366,6 +394,7 @@ class ExperimentResult:
         item_results: List[ExperimentItemResult],
         run_evaluations: List[Evaluation],
         experiment_id: str,
+        experiment_url: Optional[str] = None,
         dataset_run_id: Optional[str] = None,
         dataset_run_url: Optional[str] = None,
     ):
@@ -378,8 +407,11 @@ class ExperimentResult:
             item_results: List of results from processing individual dataset items.
             run_evaluations: List of aggregate evaluation results for the entire run.
             experiment_id: ID of the experiment run.
-            dataset_run_id: Optional ID of the dataset run (for Langfuse datasets).
-            dataset_run_url: Optional URL to view results in Langfuse UI.
+            experiment_url: Optional URL to view results in Langfuse UI.
+            dataset_run_id: Deprecated and ignored; `dataset_run_id` always
+                returns `experiment_id`.
+            dataset_run_url: Deprecated alias of `experiment_url`. Used only when
+                `experiment_url` is not provided.
         """
         self.name = name
         self.run_name = run_name
@@ -387,8 +419,19 @@ class ExperimentResult:
         self.item_results = item_results
         self.run_evaluations = run_evaluations
         self.experiment_id = experiment_id
-        self.dataset_run_id = dataset_run_id
-        self.dataset_run_url = dataset_run_url
+        self.experiment_url = experiment_url or dataset_run_url
+
+    @property
+    def dataset_run_id(self) -> str:
+        """Deprecated alias of `experiment_id`."""
+        _warn_deprecated_alias("ExperimentResult.dataset_run_id", "experiment_id")
+        return self.experiment_id
+
+    @property
+    def dataset_run_url(self) -> Optional[str]:
+        """Deprecated alias of `experiment_url`."""
+        _warn_deprecated_alias("ExperimentResult.dataset_run_url", "experiment_url")
+        return self.experiment_url
 
     def format(self, *, include_item_results: bool = False) -> str:
         r"""Format the experiment result for human-readable display.
@@ -419,7 +462,7 @@ class ExperimentResult:
             - List of all evaluation metrics that were applied
             - Average scores across all items for each numeric metric
             - Run-level evaluation results with comments
-            - Dataset run URL for viewing in Langfuse UI (if applicable)
+            - Experiment URL for viewing in Langfuse UI (if available)
             - Individual item details including inputs, outputs, and scores (if requested)
 
         Examples:
@@ -581,9 +624,8 @@ class ExperimentResult:
                     output += f"\n    💭 {run_eval.comment}"
             output += "\n"
 
-        # Add dataset run URL if available
-        if self.dataset_run_url:
-            output += f"\n🔗 Dataset Run:\n   {self.dataset_run_url}"
+        if self.experiment_url:
+            output += f"\n🔗 Experiment:\n   {self.experiment_url}"
 
         return output
 
@@ -838,7 +880,7 @@ class RunEvaluatorFunction(Protocol):
                 - output: The task function's output for this item
                 - evaluations: List of item-level evaluation results
                 - trace_id: Langfuse trace ID for this execution
-                - dataset_run_id: Dataset run ID (if using Langfuse datasets)
+                - experiment_id: ID of the experiment run
 
                 Note: This list only includes items that were successfully processed.
                 Failed items are excluded but logged separately.
@@ -978,8 +1020,22 @@ def _format_value(value: Any) -> str:
     return str(value)
 
 
+def _normalize_evaluator_result(result: Any) -> List[Evaluation]:
+    """Normalize documented evaluator return shapes to Evaluation objects."""
+    candidates = result if isinstance(result, list) else [result]
+
+    return [
+        Evaluation(**candidate) if isinstance(candidate, dict) else candidate
+        for candidate in candidates
+        if isinstance(candidate, (dict, Evaluation))
+    ]
+
+
 async def _run_evaluator(
-    evaluator: Union[EvaluatorFunction, RunEvaluatorFunction], **kwargs: Any
+    evaluator: Union[EvaluatorFunction, RunEvaluatorFunction],
+    *,
+    _raise_on_error: bool = False,
+    **kwargs: Any,
 ) -> List[Evaluation]:
     """Run an evaluator function and normalize the result."""
     try:
@@ -989,19 +1045,14 @@ async def _run_evaluator(
         if asyncio.iscoroutine(result):
             result = await result
 
-        # Normalize to list
-        if isinstance(result, (dict, Evaluation)):
-            return [result]  # type: ignore
-
-        elif isinstance(result, list):
-            return result
-
-        else:
-            return []
+        return _normalize_evaluator_result(result)
 
     except Exception as e:
+        if _raise_on_error:
+            raise
+
         evaluator_name = getattr(evaluator, "__name__", "unknown_evaluator")
-        logger.error(f"Evaluator {evaluator_name} failed: {e}")
+        logger.error("Evaluator %s failed: %s", evaluator_name, e)
         return []
 
 
@@ -1049,3 +1100,154 @@ def create_evaluator_from_autoevals(
         )
 
     return langfuse_evaluator
+
+
+class RunnerContext:
+    """Wraps :meth:`Langfuse.run_experiment` with CI-injected defaults.
+
+    Intended for use with the ``langfuse/experiment-action`` GitHub Action
+    (https://github.com/langfuse/experiment-action). The action builds a
+    ``RunnerContext`` before invoking the user's ``experiment(context)``
+    function. Defaults set here (dataset, metadata tags) are applied when
+    the user omits them on the :meth:`run_experiment` call; users can
+    override any default by passing the corresponding argument explicitly.
+    """
+
+    def __init__(
+        self,
+        *,
+        client: "Langfuse",
+        data: Optional[ExperimentData] = None,
+        dataset_version: Optional[datetime] = None,
+        metadata: Optional[Dict[str, str]] = None,
+    ):
+        """Build a ``RunnerContext`` populated with defaults for ``run_experiment``.
+
+        Typically called by the ``langfuse/experiment-action`` GitHub Action,
+        not by end users directly. Every field except ``client`` is optional:
+        fields left as ``None`` simply mean the corresponding argument must be
+        supplied on the :meth:`run_experiment` call.
+
+        Args:
+            client: Initialized Langfuse SDK client used to execute the
+                experiment. The action creates this from the
+                ``langfuse_public_key`` / ``langfuse_secret_key`` /
+                ``langfuse_base_url`` inputs.
+            data: Default dataset items to run the experiment on. Accepts
+                either ``List[LocalExperimentItem]`` or ``List[DatasetItem]``.
+                Injected by the action when ``dataset_name`` is configured.
+                If ``None``, the user must pass ``data=`` to
+                :meth:`run_experiment`.
+            dataset_version: Optional pinned dataset version. Injected by the
+                action when ``dataset_version`` is configured.
+            metadata: Default metadata attached to every experiment trace and
+                the experiment run. The action injects GitHub-sourced tags (SHA,
+                PR link, workflow run link, branch, GH user, etc.). Merged
+                with any ``metadata`` passed to :meth:`run_experiment`, with
+                user-supplied keys winning on collision.
+        """
+        self.client = client
+        self.data = data
+        self.dataset_version = dataset_version
+        self.metadata = metadata
+
+    def run_experiment(
+        self,
+        *,
+        name: str,
+        run_name: Optional[str] = None,
+        description: Optional[str] = None,
+        data: Optional[ExperimentData] = None,
+        task: TaskFunction,
+        evaluators: List[EvaluatorFunction] = [],
+        composite_evaluator: Optional["CompositeEvaluatorFunction"] = None,
+        run_evaluators: List[RunEvaluatorFunction] = [],
+        max_concurrency: int = 50,
+        metadata: Optional[Dict[str, str]] = None,
+        experiment_id: Optional[str] = None,
+        _dataset_version: Optional[datetime] = None,
+    ) -> ExperimentResult:
+        resolved_data = data if data is not None else self.data
+        if resolved_data is None:
+            raise ValueError(
+                "`data` must be provided either on the RunnerContext or the run_experiment call"
+            )
+
+        resolved_dataset_version = (
+            _dataset_version if _dataset_version is not None else self.dataset_version
+        )
+
+        merged_metadata: Optional[Dict[str, str]]
+        if self.metadata is None and metadata is None:
+            merged_metadata = None
+        else:
+            merged_metadata = {**(self.metadata or {}), **(metadata or {})}
+
+        return self.client.run_experiment(
+            name=name,
+            run_name=run_name,
+            description=description,
+            data=resolved_data,
+            task=task,
+            evaluators=evaluators,
+            composite_evaluator=composite_evaluator,
+            run_evaluators=run_evaluators,
+            max_concurrency=max_concurrency,
+            metadata=merged_metadata,
+            experiment_id=experiment_id,
+            _dataset_version=resolved_dataset_version,
+        )
+
+
+class RegressionError(Exception):
+    """Raised by a user's ``experiment`` function to signal a CI gate failure.
+
+    Intended for use with the ``langfuse/experiment-action`` GitHub Action
+    (https://github.com/langfuse/experiment-action). The action catches this
+    exception and, when ``should_fail_on_error`` is enabled, fails the
+    workflow run and renders a callout in the PR comment using
+    ``metric``/``value``/``threshold`` if supplied, otherwise ``str(exc)``.
+
+    Callers choose one of three forms:
+
+    - ``RegressionError(result=r)`` — minimal, generic message.
+    - ``RegressionError(result=r, message="...")`` — free-form message.
+    - ``RegressionError(result=r, metric="acc", value=0.7, threshold=0.9)`` —
+      structured; ``metric`` and ``value`` must be provided together so the
+      action can render a targeted callout without ``None`` placeholders.
+    """
+
+    @overload
+    def __init__(self, *, result: ExperimentResult) -> None: ...
+    @overload
+    def __init__(self, *, result: ExperimentResult, message: str) -> None: ...
+    @overload
+    def __init__(
+        self,
+        *,
+        result: ExperimentResult,
+        metric: str,
+        value: float,
+        threshold: Optional[float] = None,
+        message: Optional[str] = None,
+    ) -> None: ...
+    def __init__(
+        self,
+        *,
+        result: ExperimentResult,
+        metric: Optional[str] = None,
+        value: Optional[float] = None,
+        threshold: Optional[float] = None,
+        message: Optional[str] = None,
+    ):
+        self.result = result
+        self.metric = metric
+        self.value = value
+        self.threshold = threshold
+        if message is not None:
+            formatted = message
+        elif metric is not None and value is not None:
+            formatted = f"Regression on `{metric}`: {value} (threshold {threshold})"
+        else:
+            formatted = "Experiment regression detected"
+        super().__init__(formatted)

@@ -33,10 +33,12 @@ class RawObservationsClient:
         parse_io_as_json: typing.Optional[bool] = None,
         name: typing.Optional[str] = None,
         user_id: typing.Optional[str] = None,
+        session_id: typing.Optional[str] = None,
         type: typing.Optional[str] = None,
         trace_id: typing.Optional[str] = None,
         level: typing.Optional[ObservationLevel] = None,
         parent_observation_id: typing.Optional[str] = None,
+        is_root_observation: typing.Optional[bool] = None,
         environment: typing.Optional[typing.Union[str, typing.Sequence[str]]] = None,
         from_start_time: typing.Optional[dt.datetime] = None,
         to_start_time: typing.Optional[dt.datetime] = None,
@@ -47,34 +49,40 @@ class RawObservationsClient:
         """
         Get a list of observations with cursor-based pagination and flexible field selection.
 
+        Together with OpenTelemetry ingestion and Metrics API v2, this is the only real-time read path. Other public API endpoints can delay data by about 10 minutes.
+
         ## Cursor-based Pagination
         This endpoint uses cursor-based pagination for efficient traversal of large datasets.
         The cursor is returned in the response metadata and should be passed in subsequent requests
-        to retrieve the next page of results.
+        to retrieve the next page of results. The `limit` parameter is a maximum: a page may contain
+        fewer items than the requested limit, including zero items, while `meta.cursor` is present.
+        Continue requesting pages until `meta.cursor` is absent.
+        Requests without a lower start-time bound may search only from January 1, 2020.
 
         ## Field Selection
         Use the `fields` parameter to control which observation fields are returned:
         - `core` - Always included: id, traceId, startTime, endTime, projectId, parentObservationId, type
-        - `basic` - name, level, statusMessage, version, environment, bookmarked, public, userId, sessionId
+        - `basic` - name, level, statusMessage, version, environment, bookmarked, public, userId, sessionId, isRootObservation
         - `time` - completionStartTime, createdAt, updatedAt
         - `io` - input, output
         - `metadata` - metadata (truncated to 200 chars by default, use `expandMetadata` to get full values)
-        - `model` - providedModelName, internalModelId, modelParameters
-        - `usage` - usageDetails, costDetails, totalCost
+        - `model` - model, internalModelId, modelParameters
+        - `usage` - usageDetails, costDetails, totalCost, usagePricingTierName
         - `prompt` - promptId, promptName, promptVersion
         - `metrics` - latency, timeToFirstToken
+        - `trace_context` - tags, release, traceName
 
         If not specified, `core` and `basic` field groups are returned.
 
         ## Filters
         Multiple filtering options are available via query parameters or the structured `filter` parameter.
-        When using the `filter` parameter, it takes precedence over individual query parameter filters.
+        A condition in the `filter` parameter replaces the query parameter for the same field. Query parameters for other fields still apply. A `startTime` condition replaces both `fromStartTime` and `toStartTime`.
 
         Parameters
         ----------
         fields : typing.Optional[str]
             Comma-separated list of field groups to include in the response.
-            Available groups: core, basic, time, io, metadata, model, usage, prompt, metrics.
+            Available groups: core, basic, time, io, metadata, model, usage, prompt, metrics, trace_context.
             If not specified, `core` and `basic` field groups are returned.
             Example: "basic,usage,model"
 
@@ -85,7 +93,7 @@ class RawObservationsClient:
             Example: "key1,key2"
 
         limit : typing.Optional[int]
-            Number of items to return per page. Maximum 1000, default 50.
+            Maximum number of items to return per page. A page may contain fewer items, including zero items, while meta.cursor is present. Maximum 1000, default 50.
 
         cursor : typing.Optional[str]
             Base64-encoded cursor for pagination. Use the cursor from the previous response to get the next page.
@@ -99,6 +107,9 @@ class RawObservationsClient:
 
         user_id : typing.Optional[str]
 
+        session_id : typing.Optional[str]
+            Filter by session ID.
+
         type : typing.Optional[str]
             Filter by observation type (e.g., "GENERATION", "SPAN", "EVENT", "AGENT", "TOOL", "CHAIN", "RETRIEVER", "EVALUATOR", "EMBEDDING", "GUARDRAIL")
 
@@ -108,6 +119,13 @@ class RawObservationsClient:
             Optional filter for observations with a specific level (e.g. "DEBUG", "DEFAULT", "WARNING", "ERROR").
 
         parent_observation_id : typing.Optional[str]
+            Filter by the physical parent observation ID.
+            An empty value matches only observations without a physical parent. Use `isRootObservation` to include observations marked as app roots by the SDK, which may retain a non-null `parentObservationId`.
+
+        is_root_observation : typing.Optional[bool]
+            Filter by whether an observation is a logical root.
+            Root observations include observations without a physical parent and observations marked as app roots by the SDK.
+            An app-root observation may have `isRootObservation=true` and a non-null `parentObservationId`.
 
         environment : typing.Optional[typing.Union[str, typing.Sequence[str]]]
             Optional filter for observations where the environment is one of the provided values.
@@ -122,28 +140,27 @@ class RawObservationsClient:
             Optional filter to only include observations with a certain version.
 
         filter : typing.Optional[str]
-            JSON string containing an array of filter conditions. When provided, this takes precedence over query parameter filters (userId, name, type, level, environment, fromStartTime, ...).
+            JSON string containing an array of filter conditions. A condition on the same field as a query parameter filter (userId, name, type, level, environment, fromStartTime, ...) replaces that parameter. Query parameters for other fields still apply. A `startTime` condition replaces both `fromStartTime` and `toStartTime`.
 
             ## Filter Structure
             Each filter condition has the following structure:
             ```json
             [
               {
-                "type": string,           // Required. One of: "datetime", "string", "number", "stringOptions", "categoryOptions", "arrayOptions", "stringObject", "numberObject", "boolean", "null"
+                "type": string,           // Required. One of: "datetime", "string", "number", "stringOptions", "arrayOptions", "stringObject", "numberObject", "boolean", "null"
                 "column": string,         // Required. Column to filter on (see available columns below)
                 "operator": string,       // Required. Operator based on type:
                                           // - datetime: ">", "<", ">=", "<="
-                                          // - string: "=", "contains", "does not contain", "starts with", "ends with"
-                                          // - stringOptions: "any of", "none of"
-                                          // - categoryOptions: "any of", "none of"
+                                          // - string: "=", "contains", "does not contain", "starts with", "ends with", "is not empty", "matches" (input/output only)
+                                          // - stringOptions: "any of", "none of" (works on any string column except input/output)
                                           // - arrayOptions: "any of", "none of", "all of"
                                           // - number: "=", ">", "<", ">=", "<="
-                                          // - stringObject: "=", "contains", "does not contain", "starts with", "ends with"
-                                          // - numberObject: "=", ">", "<", ">=", "<="
+                                          // - stringObject: "=", "contains", "does not contain", "starts with", "ends with", "matches", "is set", "is not set"
+                                          // - numberObject: "=", ">", "<", ">=", "<=" (metadata only)
                                           // - boolean: "=", "<>"
                                           // - null: "is null", "is not null"
-                "value": any,             // Required (except for null type). Value to compare against. Type depends on filter type
-                "key": string             // Required only for stringObject, numberObject, and categoryOptions types when filtering on nested fields like metadata
+                "value": any,             // Required. Type depends on filter type: ISO 8601 string for datetime, JSON number for number and numberObject (not a numeric string), array of strings for stringOptions/arrayOptions, boolean for boolean, and "" (empty string) for null
+                "key": string             // Required only for stringObject and numberObject (the metadata key to filter on)
               }
             ]
             ```
@@ -163,6 +180,7 @@ class RawObservationsClient:
             - `version` (string) - Version tag
             - `userId` (string) - User ID
             - `sessionId` (string) - Session ID
+            - `isRootObservation` (boolean) - Whether the observation is a logical root. Observations marked as app roots by the SDK may retain a non-null parentObservationId.
 
             ### Trace-Related Fields
             - `traceName` (string) - Name of the parent trace
@@ -190,7 +208,11 @@ class RawObservationsClient:
             - `promptVersion` (number) - Associated prompt version
 
             ### Structured Data
-            - `metadata` (stringObject/numberObject/categoryOptions) - Metadata key-value pairs. Use `key` parameter to filter on specific metadata keys.
+            - `input` (string) - Observation input. Supports accelerated indexed literal search with the `matches` operator.
+            - `output` (string) - Observation output. Supports accelerated indexed literal search with the `matches` operator.
+            - `metadata` (stringObject or numberObject) - Value at the metadata `key`, stored as a string. stringObject compares it as text, so numbers and booleans match by their string form (`"value": "42"`, `"value": "true"`). numberObject compares it as a number (`"operator": ">", "value": 20` matches `"20.5"` and `"21"`); non-numeric values never match.
+
+            The `matches` operator is only supported for `input`, `output`, and stringObject `metadata` filters. It performs indexed literal search with token-boundary pruning using the events table text indexes. Case sensitivity differs by target: `input` and `output` matches are case-insensitive, while metadata value matches are case-sensitive. Unlike SQL `LIKE`, `%` and `_` are treated as literal characters. Use `contains` for legacy substring semantics where the API allows it. Any v2 `input` or `output` filter must be accompanied by at least one `=` or `matches` filter on `input` or `output`; standalone `contains`, `starts with`, `ends with`, and `does not contain` filters on these columns are rejected.
 
             ## Filter Examples
             ```json
@@ -213,6 +235,18 @@ class RawObservationsClient:
                 "key": "environment",
                 "operator": "=",
                 "value": "production"
+              },
+              {
+                "type": "string",
+                "column": "output",
+                "operator": "matches",
+                "value": "needle"
+              },
+              {
+                "type": "boolean",
+                "column": "isRootObservation",
+                "operator": "=",
+                "value": true
               }
             ]
             ```
@@ -235,10 +269,12 @@ class RawObservationsClient:
                 "parseIoAsJson": parse_io_as_json,
                 "name": name,
                 "userId": user_id,
+                "sessionId": session_id,
                 "type": type,
                 "traceId": trace_id,
                 "level": level,
                 "parentObservationId": parent_observation_id,
+                "isRootObservation": is_root_observation,
                 "environment": environment,
                 "fromStartTime": serialize_datetime(from_start_time)
                 if from_start_time is not None
@@ -344,10 +380,12 @@ class AsyncRawObservationsClient:
         parse_io_as_json: typing.Optional[bool] = None,
         name: typing.Optional[str] = None,
         user_id: typing.Optional[str] = None,
+        session_id: typing.Optional[str] = None,
         type: typing.Optional[str] = None,
         trace_id: typing.Optional[str] = None,
         level: typing.Optional[ObservationLevel] = None,
         parent_observation_id: typing.Optional[str] = None,
+        is_root_observation: typing.Optional[bool] = None,
         environment: typing.Optional[typing.Union[str, typing.Sequence[str]]] = None,
         from_start_time: typing.Optional[dt.datetime] = None,
         to_start_time: typing.Optional[dt.datetime] = None,
@@ -358,34 +396,40 @@ class AsyncRawObservationsClient:
         """
         Get a list of observations with cursor-based pagination and flexible field selection.
 
+        Together with OpenTelemetry ingestion and Metrics API v2, this is the only real-time read path. Other public API endpoints can delay data by about 10 minutes.
+
         ## Cursor-based Pagination
         This endpoint uses cursor-based pagination for efficient traversal of large datasets.
         The cursor is returned in the response metadata and should be passed in subsequent requests
-        to retrieve the next page of results.
+        to retrieve the next page of results. The `limit` parameter is a maximum: a page may contain
+        fewer items than the requested limit, including zero items, while `meta.cursor` is present.
+        Continue requesting pages until `meta.cursor` is absent.
+        Requests without a lower start-time bound may search only from January 1, 2020.
 
         ## Field Selection
         Use the `fields` parameter to control which observation fields are returned:
         - `core` - Always included: id, traceId, startTime, endTime, projectId, parentObservationId, type
-        - `basic` - name, level, statusMessage, version, environment, bookmarked, public, userId, sessionId
+        - `basic` - name, level, statusMessage, version, environment, bookmarked, public, userId, sessionId, isRootObservation
         - `time` - completionStartTime, createdAt, updatedAt
         - `io` - input, output
         - `metadata` - metadata (truncated to 200 chars by default, use `expandMetadata` to get full values)
-        - `model` - providedModelName, internalModelId, modelParameters
-        - `usage` - usageDetails, costDetails, totalCost
+        - `model` - model, internalModelId, modelParameters
+        - `usage` - usageDetails, costDetails, totalCost, usagePricingTierName
         - `prompt` - promptId, promptName, promptVersion
         - `metrics` - latency, timeToFirstToken
+        - `trace_context` - tags, release, traceName
 
         If not specified, `core` and `basic` field groups are returned.
 
         ## Filters
         Multiple filtering options are available via query parameters or the structured `filter` parameter.
-        When using the `filter` parameter, it takes precedence over individual query parameter filters.
+        A condition in the `filter` parameter replaces the query parameter for the same field. Query parameters for other fields still apply. A `startTime` condition replaces both `fromStartTime` and `toStartTime`.
 
         Parameters
         ----------
         fields : typing.Optional[str]
             Comma-separated list of field groups to include in the response.
-            Available groups: core, basic, time, io, metadata, model, usage, prompt, metrics.
+            Available groups: core, basic, time, io, metadata, model, usage, prompt, metrics, trace_context.
             If not specified, `core` and `basic` field groups are returned.
             Example: "basic,usage,model"
 
@@ -396,7 +440,7 @@ class AsyncRawObservationsClient:
             Example: "key1,key2"
 
         limit : typing.Optional[int]
-            Number of items to return per page. Maximum 1000, default 50.
+            Maximum number of items to return per page. A page may contain fewer items, including zero items, while meta.cursor is present. Maximum 1000, default 50.
 
         cursor : typing.Optional[str]
             Base64-encoded cursor for pagination. Use the cursor from the previous response to get the next page.
@@ -410,6 +454,9 @@ class AsyncRawObservationsClient:
 
         user_id : typing.Optional[str]
 
+        session_id : typing.Optional[str]
+            Filter by session ID.
+
         type : typing.Optional[str]
             Filter by observation type (e.g., "GENERATION", "SPAN", "EVENT", "AGENT", "TOOL", "CHAIN", "RETRIEVER", "EVALUATOR", "EMBEDDING", "GUARDRAIL")
 
@@ -419,6 +466,13 @@ class AsyncRawObservationsClient:
             Optional filter for observations with a specific level (e.g. "DEBUG", "DEFAULT", "WARNING", "ERROR").
 
         parent_observation_id : typing.Optional[str]
+            Filter by the physical parent observation ID.
+            An empty value matches only observations without a physical parent. Use `isRootObservation` to include observations marked as app roots by the SDK, which may retain a non-null `parentObservationId`.
+
+        is_root_observation : typing.Optional[bool]
+            Filter by whether an observation is a logical root.
+            Root observations include observations without a physical parent and observations marked as app roots by the SDK.
+            An app-root observation may have `isRootObservation=true` and a non-null `parentObservationId`.
 
         environment : typing.Optional[typing.Union[str, typing.Sequence[str]]]
             Optional filter for observations where the environment is one of the provided values.
@@ -433,28 +487,27 @@ class AsyncRawObservationsClient:
             Optional filter to only include observations with a certain version.
 
         filter : typing.Optional[str]
-            JSON string containing an array of filter conditions. When provided, this takes precedence over query parameter filters (userId, name, type, level, environment, fromStartTime, ...).
+            JSON string containing an array of filter conditions. A condition on the same field as a query parameter filter (userId, name, type, level, environment, fromStartTime, ...) replaces that parameter. Query parameters for other fields still apply. A `startTime` condition replaces both `fromStartTime` and `toStartTime`.
 
             ## Filter Structure
             Each filter condition has the following structure:
             ```json
             [
               {
-                "type": string,           // Required. One of: "datetime", "string", "number", "stringOptions", "categoryOptions", "arrayOptions", "stringObject", "numberObject", "boolean", "null"
+                "type": string,           // Required. One of: "datetime", "string", "number", "stringOptions", "arrayOptions", "stringObject", "numberObject", "boolean", "null"
                 "column": string,         // Required. Column to filter on (see available columns below)
                 "operator": string,       // Required. Operator based on type:
                                           // - datetime: ">", "<", ">=", "<="
-                                          // - string: "=", "contains", "does not contain", "starts with", "ends with"
-                                          // - stringOptions: "any of", "none of"
-                                          // - categoryOptions: "any of", "none of"
+                                          // - string: "=", "contains", "does not contain", "starts with", "ends with", "is not empty", "matches" (input/output only)
+                                          // - stringOptions: "any of", "none of" (works on any string column except input/output)
                                           // - arrayOptions: "any of", "none of", "all of"
                                           // - number: "=", ">", "<", ">=", "<="
-                                          // - stringObject: "=", "contains", "does not contain", "starts with", "ends with"
-                                          // - numberObject: "=", ">", "<", ">=", "<="
+                                          // - stringObject: "=", "contains", "does not contain", "starts with", "ends with", "matches", "is set", "is not set"
+                                          // - numberObject: "=", ">", "<", ">=", "<=" (metadata only)
                                           // - boolean: "=", "<>"
                                           // - null: "is null", "is not null"
-                "value": any,             // Required (except for null type). Value to compare against. Type depends on filter type
-                "key": string             // Required only for stringObject, numberObject, and categoryOptions types when filtering on nested fields like metadata
+                "value": any,             // Required. Type depends on filter type: ISO 8601 string for datetime, JSON number for number and numberObject (not a numeric string), array of strings for stringOptions/arrayOptions, boolean for boolean, and "" (empty string) for null
+                "key": string             // Required only for stringObject and numberObject (the metadata key to filter on)
               }
             ]
             ```
@@ -474,6 +527,7 @@ class AsyncRawObservationsClient:
             - `version` (string) - Version tag
             - `userId` (string) - User ID
             - `sessionId` (string) - Session ID
+            - `isRootObservation` (boolean) - Whether the observation is a logical root. Observations marked as app roots by the SDK may retain a non-null parentObservationId.
 
             ### Trace-Related Fields
             - `traceName` (string) - Name of the parent trace
@@ -501,7 +555,11 @@ class AsyncRawObservationsClient:
             - `promptVersion` (number) - Associated prompt version
 
             ### Structured Data
-            - `metadata` (stringObject/numberObject/categoryOptions) - Metadata key-value pairs. Use `key` parameter to filter on specific metadata keys.
+            - `input` (string) - Observation input. Supports accelerated indexed literal search with the `matches` operator.
+            - `output` (string) - Observation output. Supports accelerated indexed literal search with the `matches` operator.
+            - `metadata` (stringObject or numberObject) - Value at the metadata `key`, stored as a string. stringObject compares it as text, so numbers and booleans match by their string form (`"value": "42"`, `"value": "true"`). numberObject compares it as a number (`"operator": ">", "value": 20` matches `"20.5"` and `"21"`); non-numeric values never match.
+
+            The `matches` operator is only supported for `input`, `output`, and stringObject `metadata` filters. It performs indexed literal search with token-boundary pruning using the events table text indexes. Case sensitivity differs by target: `input` and `output` matches are case-insensitive, while metadata value matches are case-sensitive. Unlike SQL `LIKE`, `%` and `_` are treated as literal characters. Use `contains` for legacy substring semantics where the API allows it. Any v2 `input` or `output` filter must be accompanied by at least one `=` or `matches` filter on `input` or `output`; standalone `contains`, `starts with`, `ends with`, and `does not contain` filters on these columns are rejected.
 
             ## Filter Examples
             ```json
@@ -524,6 +582,18 @@ class AsyncRawObservationsClient:
                 "key": "environment",
                 "operator": "=",
                 "value": "production"
+              },
+              {
+                "type": "string",
+                "column": "output",
+                "operator": "matches",
+                "value": "needle"
+              },
+              {
+                "type": "boolean",
+                "column": "isRootObservation",
+                "operator": "=",
+                "value": true
               }
             ]
             ```
@@ -546,10 +616,12 @@ class AsyncRawObservationsClient:
                 "parseIoAsJson": parse_io_as_json,
                 "name": name,
                 "userId": user_id,
+                "sessionId": session_id,
                 "type": type,
                 "traceId": trace_id,
                 "level": level,
                 "parentObservationId": parent_observation_id,
+                "isRootObservation": is_root_observation,
                 "environment": environment,
                 "fromStartTime": serialize_datetime(from_start_time)
                 if from_start_time is not None

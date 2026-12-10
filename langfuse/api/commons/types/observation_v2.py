@@ -53,12 +53,21 @@ class ObservationV2(UniversalBaseModel):
         typing.Optional[str], FieldMetadata(alias="parentObservationId")
     ] = pydantic.Field(default=None)
     """
-    The parent observation ID
+    The physical parent observation ID, if present.
+    Observations marked as app roots by the SDK may retain a non-null parent ID.
     """
 
     type: str = pydantic.Field()
     """
     The type of the observation (e.g. GENERATION, SPAN, EVENT)
+    """
+
+    is_root_observation: typing_extensions.Annotated[
+        typing.Optional[bool], FieldMetadata(alias="isRootObservation")
+    ] = pydantic.Field(default=None)
+    """
+    Whether this observation is a logical root.
+    This is true for observations without a physical parent and observations marked as app roots by the SDK.
     """
 
     name: typing.Optional[str] = pydantic.Field(default=None)
@@ -143,14 +152,14 @@ class ObservationV2(UniversalBaseModel):
     The output data of the observation
     """
 
-    metadata: typing.Optional[typing.Any] = pydantic.Field(default=None)
+    metadata: typing.Optional[typing.Dict[str, typing.Any]] = pydantic.Field(
+        default=None
+    )
     """
     Additional metadata of the observation
     """
 
-    provided_model_name: typing_extensions.Annotated[
-        typing.Optional[str], FieldMetadata(alias="providedModelName")
-    ] = pydantic.Field(default=None)
+    model: typing.Optional[str] = pydantic.Field(default=None)
     """
     The model name as provided by the user
     """
@@ -190,6 +199,13 @@ class ObservationV2(UniversalBaseModel):
     The total cost of the observation in USD
     """
 
+    usage_pricing_tier_name: typing_extensions.Annotated[
+        typing.Optional[str], FieldMetadata(alias="usagePricingTierName")
+    ] = pydantic.Field(default=None)
+    """
+    The name of the pricing tier applied to this observation's usage costs
+    """
+
     prompt_id: typing_extensions.Annotated[
         typing.Optional[str], FieldMetadata(alias="promptId")
     ] = pydantic.Field(default=None)
@@ -227,7 +243,45 @@ class ObservationV2(UniversalBaseModel):
         typing.Optional[str], FieldMetadata(alias="modelId")
     ] = pydantic.Field(default=None)
     """
-    The matched model ID
+    The matched model ID. Null when the `model` field group is not requested.
+    """
+
+    input_price: typing_extensions.Annotated[
+        typing.Optional[str], FieldMetadata(alias="inputPrice")
+    ] = pydantic.Field(default=None)
+    """
+    The input token price (USD per unit) from the matched model, serialized as a decimal string (e.g. "0.0001"). Null when the `model` field group is not requested.
+    """
+
+    output_price: typing_extensions.Annotated[
+        typing.Optional[str], FieldMetadata(alias="outputPrice")
+    ] = pydantic.Field(default=None)
+    """
+    The output token price (USD per unit) from the matched model, serialized as a decimal string (e.g. "0.0001"). Null when the `model` field group is not requested.
+    """
+
+    total_price: typing_extensions.Annotated[
+        typing.Optional[str], FieldMetadata(alias="totalPrice")
+    ] = pydantic.Field(default=None)
+    """
+    The total token price (USD per unit) from the matched model, serialized as a decimal string (e.g. "0.0001"). Null when the `model` field group is not requested.
+    """
+
+    trace_name: typing_extensions.Annotated[
+        typing.Optional[str], FieldMetadata(alias="traceName")
+    ] = pydantic.Field(default=None)
+    """
+    The name of the parent trace
+    """
+
+    tags: typing.Optional[typing.List[str]] = pydantic.Field(default=None)
+    """
+    Tags from the parent trace (denormalized onto the observation)
+    """
+
+    release: typing.Optional[str] = pydantic.Field(default=None)
+    """
+    The release version of the parent trace
     """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(
