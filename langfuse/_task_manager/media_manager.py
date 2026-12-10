@@ -1,4 +1,5 @@
 import os
+import threading
 import time
 from queue import Empty, Full, Queue
 from typing import Any, Callable, Optional, TypeVar, cast
@@ -48,6 +49,8 @@ class MediaManager:
         self._enabled = os.environ.get(
             LANGFUSE_MEDIA_UPLOAD_ENABLED, "True"
         ).lower() not in ("false", "0")
+        self._lock = threading.Lock()
+        self._shutdown = False
 
     def reinitialize(
         self,
@@ -59,6 +62,8 @@ class MediaManager:
         self._api_client = api_client
         self._httpx_client = httpx_client
         self._queue = media_upload_queue
+        self._lock = threading.Lock()
+        self._shutdown = False
 
     def process_next_media_upload(self) -> None:
         try:
@@ -87,17 +92,19 @@ class MediaManager:
             self._queue.task_done()
 
     def signal_shutdown(self, *, count: int = 1) -> None:
-        for _ in range(count):
-            try:
-                self._queue.put(_SHUTDOWN_SENTINEL, block=False)
-            except Full:
-                # If the queue is full, the consumer will keep draining work and
-                # observe the paused flag on the next loop iteration.
-                break
+        with self._lock:
+            self._shutdown = True
+            for _ in range(count):
+                try:
+                    self._queue.put(_SHUTDOWN_SENTINEL, block=False)
+                except Full:
+                    # If the queue is full, the consumer will keep draining work and
+                    # observe the paused flag on the next loop iteration.
+                    break
 
-            # Mark it done now, since no consumer may take it (e.g. after a
-            # repeated shutdown()) and queue.join() would then never return.
-            self._queue.task_done()
+                # Mark it done now, since no consumer may take it (e.g. after a
+                # repeated shutdown()) and queue.join() would then never return.
+                self._queue.task_done()
 
     def _find_and_process_media(
         self,
@@ -346,10 +353,20 @@ class MediaManager:
                 field=field,
             )
 
-            self._queue.put(
-                item=upload_media_job,
-                block=False,
-            )
+            with self._lock:
+                if self._shutdown:
+                    logger.warning(
+                        "Media upload dropped: Langfuse client has been shut down | "
+                        "media_id=%s | trace_id=%s",
+                        media._media_id,
+                        trace_id,
+                    )
+                    return
+
+                self._queue.put(
+                    item=upload_media_job,
+                    block=False,
+                )
             logger.debug(
                 "Queue: Enqueued media ID %s for upload processing | trace_id=%s | "
                 "field=%s",

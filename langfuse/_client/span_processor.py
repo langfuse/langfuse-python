@@ -144,6 +144,8 @@ class LangfuseSpanProcessor(BatchSpanProcessor):
     filtering and export capabilities.
     """
 
+    _shutdown: bool = False
+
     def __init__(
         self,
         *,
@@ -171,6 +173,7 @@ class LangfuseSpanProcessor(BatchSpanProcessor):
 
         self._app_root_lock = threading.Lock()
         self._span_export_expectation_by_id: Dict[str, bool] = {}
+        self._shutdown = False
 
         env_flush_at = os.environ.get(LANGFUSE_FLUSH_AT, None)
         if flush_at is None and env_flush_at is not None:
@@ -180,6 +183,7 @@ class LangfuseSpanProcessor(BatchSpanProcessor):
         if flush_interval is None and env_flush_interval is not None:
             flush_interval = float(env_flush_interval)
 
+        owns_span_exporter = span_exporter is None
         if span_exporter is None:
             basic_auth_header = "Basic " + base64.b64encode(
                 f"{public_key}:{secret_key}".encode("utf-8")
@@ -224,6 +228,7 @@ class LangfuseSpanProcessor(BatchSpanProcessor):
                 exporter=span_exporter,
                 media_manager=media_manager,
                 mask_otel_spans=mask_otel_spans,
+                close_exporter=owns_span_exporter,
             )
 
         super().__init__(
@@ -236,6 +241,9 @@ class LangfuseSpanProcessor(BatchSpanProcessor):
         )
 
     def on_start(self, span: Span, parent_context: Optional[Context] = None) -> None:
+        if self._shutdown:
+            return
+
         context = parent_context or context_api.get_current()
         propagated_attributes = _get_propagated_attributes_from_context(context)
 
@@ -290,6 +298,9 @@ class LangfuseSpanProcessor(BatchSpanProcessor):
         return super().on_start(span, parent_context)
 
     def on_end(self, span: ReadableSpan) -> None:
+        if self._shutdown:
+            return
+
         try:
             # Only export spans that belong to the scoped project
             # This is important to not send spans to wrong project in multi-project setups
@@ -339,6 +350,12 @@ class LangfuseSpanProcessor(BatchSpanProcessor):
             super().on_end(span)
         finally:
             self._cleanup_app_root_state(span)
+
+    def shutdown(self) -> None:
+        self._shutdown = True
+        with self._app_root_lock:
+            self._span_export_expectation_by_id.clear()
+        super().shutdown()
 
     def _mark_app_root_candidate(self, *, span: Span, parent_context: Context) -> None:
         trace_id = format_trace_id(span.context.trace_id)

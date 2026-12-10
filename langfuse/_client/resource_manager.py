@@ -134,11 +134,9 @@ class LangfuseResourceManager:
         otel_compression: Optional[Literal["gzip", "none"]] = None,
         skills: Optional[SkillsConfig] = None,
     ) -> "LangfuseResourceManager":
-        if public_key in cls._instances:
-            return cls._instances[public_key]
-
         with cls._lock:
-            if public_key not in cls._instances:
+            existing = cls._instances.get(public_key)
+            if existing is None or existing._shutdown:
                 instance = super(LangfuseResourceManager, cls).__new__(cls)
 
                 # Initialize tracer (will be noop until init instance)
@@ -211,6 +209,9 @@ class LangfuseResourceManager:
         self.mask_otel_spans = mask_otel_spans
         self.environment = environment
         self._shutdown = False
+        self._shutdown_completed = False
+        self._shutdown_lock = threading.Lock()
+        self._span_processor: Optional[LangfuseSpanProcessor] = None
 
         # Store additional client settings for get_client() to use
         self.timeout = timeout
@@ -267,6 +268,7 @@ class LangfuseResourceManager:
                 skills=skills,
             )
             tracer_provider.add_span_processor(langfuse_processor)
+            self._span_processor = langfuse_processor
 
             self._otel_tracer = tracer_provider.get_tracer(
                 LANGFUSE_TRACER_NAME,
@@ -415,6 +417,7 @@ class LangfuseResourceManager:
         # the lock is class-level state needed by the child (e.g. to create a new client)
         # even if this particular instance was already shut down.
         LangfuseResourceManager._lock = threading.RLock()
+        self._shutdown_lock = threading.Lock()
 
         if self._shutdown:
             return
@@ -479,10 +482,11 @@ class LangfuseResourceManager:
     @classmethod
     def reset(cls) -> None:
         with cls._lock:
-            for key in cls._instances:
-                cls._instances[key].shutdown()
-
+            instances = list(cls._instances.values())
             cls._instances.clear()
+
+        for instance in instances:
+            instance.shutdown()
 
     def add_score_task(self, score: dict, *, force_sample: bool = False) -> None:
         """Enqueue a score for POST /api/public/scores.
@@ -616,13 +620,25 @@ class LangfuseResourceManager:
         langfuse_logger.debug("Successfully flushed media upload queue")
 
     def shutdown(self) -> None:
-        self._shutdown = True
+        with self._lock:
+            if self._instances.get(self.public_key) is self:
+                self._instances.pop(self.public_key, None)
 
-        # Unregister the atexit handler first
-        atexit.unregister(self.shutdown)
+        with self._shutdown_lock:
+            if self._shutdown_completed:
+                return
 
-        self.flush()
-        self._stop_and_join_consumer_threads()
+            self._shutdown = True
+
+            # Unregister the atexit handler first
+            atexit.unregister(self.shutdown)
+
+            if self._span_processor is not None:
+                self._span_processor.shutdown()
+
+            self.flush()
+            self._stop_and_join_consumer_threads()
+            self._shutdown_completed = True
 
 
 def _init_tracer_provider(

@@ -130,9 +130,7 @@ def get_client(*, public_key: Optional[str] = None) -> Langfuse:
                 langfuse_logger.warning(
                     "No 'langfuse_public_key' passed to decorated function, but multiple langfuse clients are instantiated in current process. Skipping tracing for this function to avoid cross-project leakage."
                 )
-                return Langfuse(
-                    tracing_enabled=False, public_key="fake", secret_key="fake"
-                )
+                return Langfuse._create_disabled()
 
         else:
             # Specific key provided, look up existing instance
@@ -147,9 +145,7 @@ def get_client(*, public_key: Optional[str] = None) -> Langfuse:
                     "tracing for decorated function.",
                     public_key,
                 )
-                return Langfuse(
-                    tracing_enabled=False, public_key="fake", secret_key="fake"
-                )
+                return Langfuse._create_disabled()
 
             # target_instance is guaranteed to be not None at this point
             return _create_client_from_instance(target_instance, public_key)
