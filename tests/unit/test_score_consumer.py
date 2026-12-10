@@ -282,6 +282,36 @@ def test_reads_flush_interval_from_env(monkeypatch):
     assert time.monotonic() - started < 0.5
 
 
+@pytest.mark.parametrize(
+    ("raw_flush_at", "raw_flush_interval"),
+    [
+        ("", ""),
+        ("   ", "   "),
+        ("abc", "abc"),
+        ("0", "0"),
+        ("-5", "-1.5"),
+        ("1.5", "nan"),
+        ("inf", "inf"),
+    ],
+)
+def test_invalid_env_flush_settings_fall_back_to_defaults(
+    monkeypatch, raw_flush_at, raw_flush_interval
+):
+    monkeypatch.setenv("LANGFUSE_FLUSH_AT", raw_flush_at)
+    monkeypatch.setenv("LANGFUSE_FLUSH_INTERVAL", raw_flush_interval)
+
+    consumer = ScoreConsumer(
+        score_queue=Queue(),
+        identifier=0,
+        api_client=LangfuseAPI(
+            base_url="http://langfuse.test", username="pk", password="sk"
+        ),
+    )
+
+    assert consumer._flush_at == 15
+    assert consumer._flush_interval == 1
+
+
 def test_constructor_flush_settings_win_over_env(monkeypatch):
     monkeypatch.setenv("LANGFUSE_FLUSH_AT", "1")
     recorder = Recorder(_responder(ACCEPTED))
