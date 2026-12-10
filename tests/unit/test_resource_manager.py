@@ -670,3 +670,77 @@ def test_reset_shuts_down_all_instances_safely():
     assert LangfuseResourceManager._instances == {}
     assert all(not c.is_alive() for c in rm_a._score_consumers)
     assert all(not c.is_alive() for c in rm_b._score_consumers)
+
+
+def test_get_client_disabled_fallback_does_not_pollute_instances():
+    client_a = Langfuse(
+        public_key="pk-fallback-a",
+        secret_key="sk-fallback-a",
+        span_exporter=NoOpSpanExporter(),
+    )
+    client_b = Langfuse(
+        public_key="pk-fallback-b",
+        secret_key="sk-fallback-b",
+        span_exporter=NoOpSpanExporter(),
+    )
+
+    client_a.shutdown()
+
+    disabled = get_client(public_key="pk-fallback-a")
+    assert disabled._tracing_enabled is False
+    assert disabled._resources is None
+    assert "fake" not in LangfuseResourceManager._instances
+    assert list(LangfuseResourceManager._instances.keys()) == ["pk-fallback-b"]
+
+    retrieved_b = get_client()
+    assert retrieved_b._resources is client_b._resources
+
+    client_b.shutdown()
+    assert LangfuseResourceManager._instances == {}
+
+
+def test_shutdown_processor_ignores_future_spans_and_preserves_custom_exporter():
+    class SharedExporter(SpanExporter):
+        def __init__(self) -> None:
+            self.closed = False
+            self.exported_names: list[str] = []
+
+        def export(self, spans: Sequence[ReadableSpan]) -> SpanExportResult:
+            if self.closed:
+                return SpanExportResult.FAILURE
+            self.exported_names.extend(span.name for span in spans)
+            return SpanExportResult.SUCCESS
+
+        def shutdown(self) -> None:
+            self.closed = True
+
+    shared_exporter = SharedExporter()
+    filter_calls_a: list[str] = []
+
+    def filter_a(span: ReadableSpan) -> bool:
+        filter_calls_a.append(span.name)
+        return True
+
+    client_a = Langfuse(
+        public_key="pk-shared-exporter",
+        secret_key="sk-shared-exporter",
+        span_exporter=shared_exporter,
+        should_export_span=filter_a,
+    )
+    client_a.shutdown()
+
+    assert shared_exporter.closed is False
+
+    client_b = Langfuse(
+        public_key="pk-shared-exporter",
+        secret_key="sk-shared-exporter",
+        span_exporter=shared_exporter,
+    )
+    with client_b.start_as_current_observation(name="span-after-reinit"):
+        pass
+
+    client_b.shutdown()
+
+    assert filter_calls_a == []
+    assert shared_exporter.exported_names == ["span-after-reinit"]
+    assert shared_exporter.closed is False
