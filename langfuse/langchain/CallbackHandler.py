@@ -957,6 +957,8 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
                 parent_run_id=parent_run_id,
                 tags=tags,
                 metadata=metadata,
+                # If the tool is run isolated and outside a chain, keep trace attributes
+                keep_langfuse_trace_attributes=parent_run_id is None,
             )
 
             if not meta:
@@ -1023,6 +1025,8 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
                 parent_run_id=parent_run_id,
                 tags=tags,
                 metadata=metadata,
+                # If the retriever is run isolated and outside a chain, keep trace attributes
+                keep_langfuse_trace_attributes=parent_run_id is None,
             )
             span_level = "DEBUG" if tags and LANGSMITH_TAG_HIDDEN in tags else None
 
