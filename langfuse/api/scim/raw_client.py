@@ -19,8 +19,13 @@ from .types.empty_response import EmptyResponse
 from .types.resource_types_response import ResourceTypesResponse
 from .types.schemas_response import SchemasResponse
 from .types.scim_email import ScimEmail
+from .types.scim_group import ScimGroup
+from .types.scim_group_member_reference import ScimGroupMemberReference
+from .types.scim_groups_list_response import ScimGroupsListResponse
 from .types.scim_name import ScimName
+from .types.scim_patch_operation import ScimPatchOperation
 from .types.scim_user import ScimUser
+from .types.scim_user_summary import ScimUserSummary
 from .types.scim_users_list_response import ScimUsersListResponse
 from .types.service_provider_config import ServiceProviderConfig
 
@@ -777,6 +782,964 @@ class RawScimClient:
             body=_response_json,
         )
 
+    def replace_user(
+        self,
+        user_id: str,
+        *,
+        schemas: typing.Sequence[str],
+        active: typing.Optional[bool] = OMIT,
+        roles: typing.Optional[typing.Sequence[str]] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> HttpResponse[ScimUserSummary]:
+        """
+        Replace a user's organization membership (requires organization-scoped API key). `active: true` adds the user to the organization, `active: false` removes them. When `roles` is set, the first valid role is applied to the membership; when it is omitted, an existing membership keeps its role and a new one gets the `NONE` role. A request that sends `roles` without `active` updates the role of an existing member. Other user attributes are ignored.
+
+        Parameters
+        ----------
+        user_id : str
+
+        schemas : typing.Sequence[str]
+            Must include `urn:ietf:params:scim:schemas:core:2.0:User`
+
+        active : typing.Optional[bool]
+            Whether the user should be a member of the organization
+
+        roles : typing.Optional[typing.Sequence[str]]
+            Organization role to apply. Only the first entry is used. One of OWNER, ADMIN, MEMBER, VIEWER, NONE, AI_GATEWAY.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[ScimUserSummary]
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            f"api/public/scim/Users/{jsonable_encoder(user_id)}",
+            method="PUT",
+            json={
+                "schemas": schemas,
+                "active": active,
+                "roles": roles,
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    ScimUserSummary,
+                    parse_obj_as(
+                        type_=ScimUserSummary,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise Error(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(
+                status_code=_response.status_code,
+                headers=dict(_response.headers),
+                body=_response.text,
+            )
+        raise ApiError(
+            status_code=_response.status_code,
+            headers=dict(_response.headers),
+            body=_response_json,
+        )
+
+    def patch_user(
+        self,
+        user_id: str,
+        *,
+        schemas: typing.Sequence[str],
+        operations: typing.Sequence[ScimPatchOperation],
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> HttpResponse[ScimUser]:
+        """
+        Update a user's organization membership with a SCIM PatchOp (requires organization-scoped API key). Only `replace` operations whose value sets `active` are supported: `active: true` adds the user to the organization with the `NONE` role if they are not a member yet, `active: false` removes them.
+
+        Parameters
+        ----------
+        user_id : str
+
+        schemas : typing.Sequence[str]
+            Must include `urn:ietf:params:scim:api:messages:2.0:PatchOp`
+
+        operations : typing.Sequence[ScimPatchOperation]
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[ScimUser]
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            f"api/public/scim/Users/{jsonable_encoder(user_id)}",
+            method="PATCH",
+            json={
+                "schemas": schemas,
+                "Operations": convert_and_respect_annotation_metadata(
+                    object_=operations,
+                    annotation=typing.Sequence[ScimPatchOperation],
+                    direction="write",
+                ),
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    ScimUser,
+                    parse_obj_as(
+                        type_=ScimUser,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise Error(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(
+                status_code=_response.status_code,
+                headers=dict(_response.headers),
+                body=_response.text,
+            )
+        raise ApiError(
+            status_code=_response.status_code,
+            headers=dict(_response.headers),
+            body=_response_json,
+        )
+
+    def list_groups(
+        self,
+        *,
+        filter: typing.Optional[str] = None,
+        start_index: typing.Optional[int] = None,
+        count: typing.Optional[int] = None,
+        excluded_attributes: typing.Optional[str] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> HttpResponse[ScimGroupsListResponse]:
+        """
+        List groups in the organization (requires organization-scoped API key)
+
+        Parameters
+        ----------
+        filter : typing.Optional[str]
+            Filter expression. Supported are `displayName eq "value"` and `externalId eq "value"`.
+
+        start_index : typing.Optional[int]
+            1-based index of the first result to return (default 1)
+
+        count : typing.Optional[int]
+            Maximum number of results to return (default and maximum 100)
+
+        excluded_attributes : typing.Optional[str]
+            Comma-separated attributes to leave out of the response. Pass `members` to omit group members.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[ScimGroupsListResponse]
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            "api/public/scim/Groups",
+            method="GET",
+            params={
+                "filter": filter,
+                "startIndex": start_index,
+                "count": count,
+                "excludedAttributes": excluded_attributes,
+            },
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    ScimGroupsListResponse,
+                    parse_obj_as(
+                        type_=ScimGroupsListResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise Error(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(
+                status_code=_response.status_code,
+                headers=dict(_response.headers),
+                body=_response.text,
+            )
+        raise ApiError(
+            status_code=_response.status_code,
+            headers=dict(_response.headers),
+            body=_response_json,
+        )
+
+    def create_group(
+        self,
+        *,
+        display_name: str,
+        schemas: typing.Optional[typing.Sequence[str]] = OMIT,
+        external_id: typing.Optional[str] = OMIT,
+        members: typing.Optional[typing.Sequence[ScimGroupMemberReference]] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> HttpResponse[ScimGroup]:
+        """
+        Create a group in the organization (requires organization-scoped API key)
+
+        Parameters
+        ----------
+        display_name : str
+
+        schemas : typing.Optional[typing.Sequence[str]]
+
+        external_id : typing.Optional[str]
+            Identifier of the group in the identity provider. Unique within the organization.
+
+        members : typing.Optional[typing.Sequence[ScimGroupMemberReference]]
+            Users to add to the group. Each user must be a member of the organization.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[ScimGroup]
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            "api/public/scim/Groups",
+            method="POST",
+            json={
+                "schemas": schemas,
+                "displayName": display_name,
+                "externalId": external_id,
+                "members": convert_and_respect_annotation_metadata(
+                    object_=members,
+                    annotation=typing.Sequence[ScimGroupMemberReference],
+                    direction="write",
+                ),
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    ScimGroup,
+                    parse_obj_as(
+                        type_=ScimGroup,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise Error(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(
+                status_code=_response.status_code,
+                headers=dict(_response.headers),
+                body=_response.text,
+            )
+        raise ApiError(
+            status_code=_response.status_code,
+            headers=dict(_response.headers),
+            body=_response_json,
+        )
+
+    def get_group(
+        self,
+        group_id: str,
+        *,
+        excluded_attributes: typing.Optional[str] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> HttpResponse[ScimGroup]:
+        """
+        Get a specific group by ID (requires organization-scoped API key)
+
+        Parameters
+        ----------
+        group_id : str
+
+        excluded_attributes : typing.Optional[str]
+            Comma-separated attributes to leave out of the response. Pass `members` to omit group members.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[ScimGroup]
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            f"api/public/scim/Groups/{jsonable_encoder(group_id)}",
+            method="GET",
+            params={
+                "excludedAttributes": excluded_attributes,
+            },
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    ScimGroup,
+                    parse_obj_as(
+                        type_=ScimGroup,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise Error(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(
+                status_code=_response.status_code,
+                headers=dict(_response.headers),
+                body=_response.text,
+            )
+        raise ApiError(
+            status_code=_response.status_code,
+            headers=dict(_response.headers),
+            body=_response_json,
+        )
+
+    def replace_group(
+        self,
+        group_id: str,
+        *,
+        display_name: str,
+        excluded_attributes: typing.Optional[str] = None,
+        schemas: typing.Optional[typing.Sequence[str]] = OMIT,
+        external_id: typing.Optional[str] = OMIT,
+        members: typing.Optional[typing.Sequence[ScimGroupMemberReference]] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> HttpResponse[ScimGroup]:
+        """
+        Replace a group's display name, external ID and members (requires organization-scoped API key). Members not listed are removed from the group.
+
+        Parameters
+        ----------
+        group_id : str
+
+        display_name : str
+
+        excluded_attributes : typing.Optional[str]
+            Comma-separated attributes to leave out of the response. Pass `members` to omit group members.
+
+        schemas : typing.Optional[typing.Sequence[str]]
+
+        external_id : typing.Optional[str]
+            Identifier of the group in the identity provider. Unique within the organization.
+
+        members : typing.Optional[typing.Sequence[ScimGroupMemberReference]]
+            Users to add to the group. Each user must be a member of the organization.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[ScimGroup]
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            f"api/public/scim/Groups/{jsonable_encoder(group_id)}",
+            method="PUT",
+            params={
+                "excludedAttributes": excluded_attributes,
+            },
+            json={
+                "schemas": schemas,
+                "displayName": display_name,
+                "externalId": external_id,
+                "members": convert_and_respect_annotation_metadata(
+                    object_=members,
+                    annotation=typing.Sequence[ScimGroupMemberReference],
+                    direction="write",
+                ),
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    ScimGroup,
+                    parse_obj_as(
+                        type_=ScimGroup,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise Error(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(
+                status_code=_response.status_code,
+                headers=dict(_response.headers),
+                body=_response.text,
+            )
+        raise ApiError(
+            status_code=_response.status_code,
+            headers=dict(_response.headers),
+            body=_response_json,
+        )
+
+    def patch_group(
+        self,
+        group_id: str,
+        *,
+        schemas: typing.Sequence[str],
+        operations: typing.Sequence[ScimPatchOperation],
+        excluded_attributes: typing.Optional[str] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> HttpResponse[ScimGroup]:
+        """
+        Update a group with a SCIM PatchOp (requires organization-scoped API key). Supports `add`, `remove` and `replace` on `members`, `displayName` and `externalId`, `remove` on `members[value eq "<userId>"]`, and operations without a path whose value is a partial group.
+
+        Parameters
+        ----------
+        group_id : str
+
+        schemas : typing.Sequence[str]
+            Must include `urn:ietf:params:scim:api:messages:2.0:PatchOp`
+
+        operations : typing.Sequence[ScimPatchOperation]
+
+        excluded_attributes : typing.Optional[str]
+            Comma-separated attributes to leave out of the response. Pass `members` to omit group members.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[ScimGroup]
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            f"api/public/scim/Groups/{jsonable_encoder(group_id)}",
+            method="PATCH",
+            params={
+                "excludedAttributes": excluded_attributes,
+            },
+            json={
+                "schemas": schemas,
+                "Operations": convert_and_respect_annotation_metadata(
+                    object_=operations,
+                    annotation=typing.Sequence[ScimPatchOperation],
+                    direction="write",
+                ),
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    ScimGroup,
+                    parse_obj_as(
+                        type_=ScimGroup,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise Error(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(
+                status_code=_response.status_code,
+                headers=dict(_response.headers),
+                body=_response.text,
+            )
+        raise ApiError(
+            status_code=_response.status_code,
+            headers=dict(_response.headers),
+            body=_response_json,
+        )
+
+    def delete_group(
+        self, group_id: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> HttpResponse[EmptyResponse]:
+        """
+        Delete a group from the organization (requires organization-scoped API key)
+
+        Parameters
+        ----------
+        group_id : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[EmptyResponse]
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            f"api/public/scim/Groups/{jsonable_encoder(group_id)}",
+            method="DELETE",
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    EmptyResponse,
+                    parse_obj_as(
+                        type_=EmptyResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise Error(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(
+                status_code=_response.status_code,
+                headers=dict(_response.headers),
+                body=_response.text,
+            )
+        raise ApiError(
+            status_code=_response.status_code,
+            headers=dict(_response.headers),
+            body=_response_json,
+        )
+
 
 class AsyncRawScimClient:
     def __init__(self, *, client_wrapper: AsyncClientWrapper):
@@ -1446,6 +2409,964 @@ class AsyncRawScimClient:
         """
         _response = await self._client_wrapper.httpx_client.request(
             f"api/public/scim/Users/{jsonable_encoder(user_id)}",
+            method="DELETE",
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    EmptyResponse,
+                    parse_obj_as(
+                        type_=EmptyResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise Error(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(
+                status_code=_response.status_code,
+                headers=dict(_response.headers),
+                body=_response.text,
+            )
+        raise ApiError(
+            status_code=_response.status_code,
+            headers=dict(_response.headers),
+            body=_response_json,
+        )
+
+    async def replace_user(
+        self,
+        user_id: str,
+        *,
+        schemas: typing.Sequence[str],
+        active: typing.Optional[bool] = OMIT,
+        roles: typing.Optional[typing.Sequence[str]] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AsyncHttpResponse[ScimUserSummary]:
+        """
+        Replace a user's organization membership (requires organization-scoped API key). `active: true` adds the user to the organization, `active: false` removes them. When `roles` is set, the first valid role is applied to the membership; when it is omitted, an existing membership keeps its role and a new one gets the `NONE` role. A request that sends `roles` without `active` updates the role of an existing member. Other user attributes are ignored.
+
+        Parameters
+        ----------
+        user_id : str
+
+        schemas : typing.Sequence[str]
+            Must include `urn:ietf:params:scim:schemas:core:2.0:User`
+
+        active : typing.Optional[bool]
+            Whether the user should be a member of the organization
+
+        roles : typing.Optional[typing.Sequence[str]]
+            Organization role to apply. Only the first entry is used. One of OWNER, ADMIN, MEMBER, VIEWER, NONE, AI_GATEWAY.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[ScimUserSummary]
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            f"api/public/scim/Users/{jsonable_encoder(user_id)}",
+            method="PUT",
+            json={
+                "schemas": schemas,
+                "active": active,
+                "roles": roles,
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    ScimUserSummary,
+                    parse_obj_as(
+                        type_=ScimUserSummary,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise Error(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(
+                status_code=_response.status_code,
+                headers=dict(_response.headers),
+                body=_response.text,
+            )
+        raise ApiError(
+            status_code=_response.status_code,
+            headers=dict(_response.headers),
+            body=_response_json,
+        )
+
+    async def patch_user(
+        self,
+        user_id: str,
+        *,
+        schemas: typing.Sequence[str],
+        operations: typing.Sequence[ScimPatchOperation],
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AsyncHttpResponse[ScimUser]:
+        """
+        Update a user's organization membership with a SCIM PatchOp (requires organization-scoped API key). Only `replace` operations whose value sets `active` are supported: `active: true` adds the user to the organization with the `NONE` role if they are not a member yet, `active: false` removes them.
+
+        Parameters
+        ----------
+        user_id : str
+
+        schemas : typing.Sequence[str]
+            Must include `urn:ietf:params:scim:api:messages:2.0:PatchOp`
+
+        operations : typing.Sequence[ScimPatchOperation]
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[ScimUser]
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            f"api/public/scim/Users/{jsonable_encoder(user_id)}",
+            method="PATCH",
+            json={
+                "schemas": schemas,
+                "Operations": convert_and_respect_annotation_metadata(
+                    object_=operations,
+                    annotation=typing.Sequence[ScimPatchOperation],
+                    direction="write",
+                ),
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    ScimUser,
+                    parse_obj_as(
+                        type_=ScimUser,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise Error(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(
+                status_code=_response.status_code,
+                headers=dict(_response.headers),
+                body=_response.text,
+            )
+        raise ApiError(
+            status_code=_response.status_code,
+            headers=dict(_response.headers),
+            body=_response_json,
+        )
+
+    async def list_groups(
+        self,
+        *,
+        filter: typing.Optional[str] = None,
+        start_index: typing.Optional[int] = None,
+        count: typing.Optional[int] = None,
+        excluded_attributes: typing.Optional[str] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AsyncHttpResponse[ScimGroupsListResponse]:
+        """
+        List groups in the organization (requires organization-scoped API key)
+
+        Parameters
+        ----------
+        filter : typing.Optional[str]
+            Filter expression. Supported are `displayName eq "value"` and `externalId eq "value"`.
+
+        start_index : typing.Optional[int]
+            1-based index of the first result to return (default 1)
+
+        count : typing.Optional[int]
+            Maximum number of results to return (default and maximum 100)
+
+        excluded_attributes : typing.Optional[str]
+            Comma-separated attributes to leave out of the response. Pass `members` to omit group members.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[ScimGroupsListResponse]
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            "api/public/scim/Groups",
+            method="GET",
+            params={
+                "filter": filter,
+                "startIndex": start_index,
+                "count": count,
+                "excludedAttributes": excluded_attributes,
+            },
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    ScimGroupsListResponse,
+                    parse_obj_as(
+                        type_=ScimGroupsListResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise Error(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(
+                status_code=_response.status_code,
+                headers=dict(_response.headers),
+                body=_response.text,
+            )
+        raise ApiError(
+            status_code=_response.status_code,
+            headers=dict(_response.headers),
+            body=_response_json,
+        )
+
+    async def create_group(
+        self,
+        *,
+        display_name: str,
+        schemas: typing.Optional[typing.Sequence[str]] = OMIT,
+        external_id: typing.Optional[str] = OMIT,
+        members: typing.Optional[typing.Sequence[ScimGroupMemberReference]] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AsyncHttpResponse[ScimGroup]:
+        """
+        Create a group in the organization (requires organization-scoped API key)
+
+        Parameters
+        ----------
+        display_name : str
+
+        schemas : typing.Optional[typing.Sequence[str]]
+
+        external_id : typing.Optional[str]
+            Identifier of the group in the identity provider. Unique within the organization.
+
+        members : typing.Optional[typing.Sequence[ScimGroupMemberReference]]
+            Users to add to the group. Each user must be a member of the organization.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[ScimGroup]
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            "api/public/scim/Groups",
+            method="POST",
+            json={
+                "schemas": schemas,
+                "displayName": display_name,
+                "externalId": external_id,
+                "members": convert_and_respect_annotation_metadata(
+                    object_=members,
+                    annotation=typing.Sequence[ScimGroupMemberReference],
+                    direction="write",
+                ),
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    ScimGroup,
+                    parse_obj_as(
+                        type_=ScimGroup,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise Error(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(
+                status_code=_response.status_code,
+                headers=dict(_response.headers),
+                body=_response.text,
+            )
+        raise ApiError(
+            status_code=_response.status_code,
+            headers=dict(_response.headers),
+            body=_response_json,
+        )
+
+    async def get_group(
+        self,
+        group_id: str,
+        *,
+        excluded_attributes: typing.Optional[str] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AsyncHttpResponse[ScimGroup]:
+        """
+        Get a specific group by ID (requires organization-scoped API key)
+
+        Parameters
+        ----------
+        group_id : str
+
+        excluded_attributes : typing.Optional[str]
+            Comma-separated attributes to leave out of the response. Pass `members` to omit group members.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[ScimGroup]
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            f"api/public/scim/Groups/{jsonable_encoder(group_id)}",
+            method="GET",
+            params={
+                "excludedAttributes": excluded_attributes,
+            },
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    ScimGroup,
+                    parse_obj_as(
+                        type_=ScimGroup,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise Error(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(
+                status_code=_response.status_code,
+                headers=dict(_response.headers),
+                body=_response.text,
+            )
+        raise ApiError(
+            status_code=_response.status_code,
+            headers=dict(_response.headers),
+            body=_response_json,
+        )
+
+    async def replace_group(
+        self,
+        group_id: str,
+        *,
+        display_name: str,
+        excluded_attributes: typing.Optional[str] = None,
+        schemas: typing.Optional[typing.Sequence[str]] = OMIT,
+        external_id: typing.Optional[str] = OMIT,
+        members: typing.Optional[typing.Sequence[ScimGroupMemberReference]] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AsyncHttpResponse[ScimGroup]:
+        """
+        Replace a group's display name, external ID and members (requires organization-scoped API key). Members not listed are removed from the group.
+
+        Parameters
+        ----------
+        group_id : str
+
+        display_name : str
+
+        excluded_attributes : typing.Optional[str]
+            Comma-separated attributes to leave out of the response. Pass `members` to omit group members.
+
+        schemas : typing.Optional[typing.Sequence[str]]
+
+        external_id : typing.Optional[str]
+            Identifier of the group in the identity provider. Unique within the organization.
+
+        members : typing.Optional[typing.Sequence[ScimGroupMemberReference]]
+            Users to add to the group. Each user must be a member of the organization.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[ScimGroup]
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            f"api/public/scim/Groups/{jsonable_encoder(group_id)}",
+            method="PUT",
+            params={
+                "excludedAttributes": excluded_attributes,
+            },
+            json={
+                "schemas": schemas,
+                "displayName": display_name,
+                "externalId": external_id,
+                "members": convert_and_respect_annotation_metadata(
+                    object_=members,
+                    annotation=typing.Sequence[ScimGroupMemberReference],
+                    direction="write",
+                ),
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    ScimGroup,
+                    parse_obj_as(
+                        type_=ScimGroup,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise Error(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(
+                status_code=_response.status_code,
+                headers=dict(_response.headers),
+                body=_response.text,
+            )
+        raise ApiError(
+            status_code=_response.status_code,
+            headers=dict(_response.headers),
+            body=_response_json,
+        )
+
+    async def patch_group(
+        self,
+        group_id: str,
+        *,
+        schemas: typing.Sequence[str],
+        operations: typing.Sequence[ScimPatchOperation],
+        excluded_attributes: typing.Optional[str] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AsyncHttpResponse[ScimGroup]:
+        """
+        Update a group with a SCIM PatchOp (requires organization-scoped API key). Supports `add`, `remove` and `replace` on `members`, `displayName` and `externalId`, `remove` on `members[value eq "<userId>"]`, and operations without a path whose value is a partial group.
+
+        Parameters
+        ----------
+        group_id : str
+
+        schemas : typing.Sequence[str]
+            Must include `urn:ietf:params:scim:api:messages:2.0:PatchOp`
+
+        operations : typing.Sequence[ScimPatchOperation]
+
+        excluded_attributes : typing.Optional[str]
+            Comma-separated attributes to leave out of the response. Pass `members` to omit group members.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[ScimGroup]
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            f"api/public/scim/Groups/{jsonable_encoder(group_id)}",
+            method="PATCH",
+            params={
+                "excludedAttributes": excluded_attributes,
+            },
+            json={
+                "schemas": schemas,
+                "Operations": convert_and_respect_annotation_metadata(
+                    object_=operations,
+                    annotation=typing.Sequence[ScimPatchOperation],
+                    direction="write",
+                ),
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    ScimGroup,
+                    parse_obj_as(
+                        type_=ScimGroup,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise Error(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(
+                status_code=_response.status_code,
+                headers=dict(_response.headers),
+                body=_response.text,
+            )
+        raise ApiError(
+            status_code=_response.status_code,
+            headers=dict(_response.headers),
+            body=_response_json,
+        )
+
+    async def delete_group(
+        self, group_id: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> AsyncHttpResponse[EmptyResponse]:
+        """
+        Delete a group from the organization (requires organization-scoped API key)
+
+        Parameters
+        ----------
+        group_id : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[EmptyResponse]
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            f"api/public/scim/Groups/{jsonable_encoder(group_id)}",
             method="DELETE",
             request_options=request_options,
         )
