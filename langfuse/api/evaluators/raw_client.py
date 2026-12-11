@@ -57,7 +57,7 @@ class RawEvaluatorsClient:
         """
         Create an evaluator in the authenticated project.
 
-        An evaluator defines **how** Langfuse should score data. LLM-as-a-judge evaluators define a prompt, expected structured output, and optional model configuration. Code evaluators define source code and a runtime language. Decision-model evaluators define typed questions, a decision-model configuration, and a mapping from observation data to state keys.
+        An evaluator defines **how** Langfuse should score data. LLM-as-a-judge evaluators define a prompt, expected structured output, and optional model configuration. Code evaluators define source code and a runtime language. Decision-model evaluators define typed questions, a decision-model configuration, and a mapping from observation or trace data to state keys.
 
         This always creates a new evaluator with version `1`. Names are not identifiers and do not need to be unique.
 
@@ -1185,7 +1185,7 @@ class AsyncRawEvaluatorsClient:
         """
         Create an evaluator in the authenticated project.
 
-        An evaluator defines **how** Langfuse should score data. LLM-as-a-judge evaluators define a prompt, expected structured output, and optional model configuration. Code evaluators define source code and a runtime language. Decision-model evaluators define typed questions, a decision-model configuration, and a mapping from observation data to state keys.
+        An evaluator defines **how** Langfuse should score data. LLM-as-a-judge evaluators define a prompt, expected structured output, and optional model configuration. Code evaluators define source code and a runtime language. Decision-model evaluators define typed questions, a decision-model configuration, and a mapping from observation or trace data to state keys.
 
         This always creates a new evaluator with version `1`. Names are not identifiers and do not need to be unique.
 
