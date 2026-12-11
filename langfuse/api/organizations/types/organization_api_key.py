@@ -38,6 +38,10 @@ class OrganizationApiKey(UniversalBaseModel):
     display_secret_key: typing_extensions.Annotated[
         str, FieldMetadata(alias="displaySecretKey")
     ]
+    role: typing.Optional[str] = pydantic.Field(default=None)
+    """
+    Permission set assigned to the API key, such as ADMIN or LEGACY_ORGANIZATION_API_KEY. Null if the key does not have exactly one permission set.
+    """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(
         extra="allow", frozen=True

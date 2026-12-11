@@ -47,7 +47,7 @@ class CreateDecisionModelEvaluatorRequest(UniversalBaseModel):
         typing.List[PromptVariableMappingInput], FieldMetadata(alias="variableMapping")
     ] = pydantic.Field()
     """
-    At least one mapping from observation data to a state key. Each `variable` is a state key that starts with a letter or underscore and contains only letters, digits, and underscores.
+    At least one mapping from observation or trace data to a state key. Each `variable` is a state key that starts with a letter or underscore and contains only letters, digits, and underscores.
     """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(

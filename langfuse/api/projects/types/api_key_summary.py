@@ -42,6 +42,10 @@ class ApiKeySummary(UniversalBaseModel):
     display_secret_key: typing_extensions.Annotated[
         str, FieldMetadata(alias="displaySecretKey")
     ]
+    role: typing.Optional[str] = pydantic.Field(default=None)
+    """
+    Permission set assigned to the API key, such as APPLICATION or LEGACY_PROJECT_API_KEY. Null if the key does not have exactly one permission set.
+    """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(
         extra="allow", frozen=True
