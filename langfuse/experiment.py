@@ -524,7 +524,7 @@ class ExperimentResult:
                 logger.warning(f"Poor performance detected:\n{result.format(include_item_results=True)}")
             ```
         """
-        if not self.item_results:
+        if not self.item_results and not self.run_evaluations:
             return "No experiment results to display."
 
         output = ""
@@ -570,7 +570,7 @@ class ExperimentResult:
                 # Display trace link if available
                 if result.trace_id:
                     output += f"\n   Trace ID: {result.trace_id}\n"
-        else:
+        elif self.item_results:
             output += f"Individual Results: Hidden ({len(self.item_results)} items)\n"
             output += "💡 Set include_item_results=True to view them\n"
 
