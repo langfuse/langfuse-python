@@ -4196,6 +4196,9 @@ class Langfuse:
         try:
             langfuse_logger.debug("Creating prompt name=%r, labels=%r", name, labels)
 
+            if config is None:
+                config = {}
+
             if type == "chat":
                 if not isinstance(prompt, list):
                     raise ValueError(
@@ -4207,7 +4210,7 @@ class Langfuse:
                         prompt=cast(Any, prompt),
                         labels=labels,
                         tags=tags,
-                        config=config or {},
+                        config=config,
                         commit_message=commit_message,
                         type=CreateChatPromptType.CHAT,
                     )
@@ -4227,7 +4230,7 @@ class Langfuse:
                 prompt=prompt,
                 labels=labels,
                 tags=tags,
-                config=config or {},
+                config=config,
                 commit_message=commit_message,
             )
 
