@@ -3889,6 +3889,12 @@ class TestOtelIdGeneration(TestOTelBase):
         # All observation IDs should be identical
         assert len(set(observation_ids)) == 1
 
+    def test_empty_seed_is_deterministic(self, langfuse_client):
+        digest = sha256(b"").hexdigest()
+
+        assert langfuse_client.create_trace_id(seed="") == digest[:32]
+        assert langfuse_client._create_observation_id(seed="") == digest[:16]
+
     def test_different_seeds_produce_different_ids(self, langfuse_client):
         """Test that different seeds produce different IDs."""
         seeds = [f"test-seed-{i}" for i in range(10)]
