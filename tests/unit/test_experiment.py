@@ -914,6 +914,49 @@ class TestExperimentRunScoreGating:
 
         assert len(_run_scores(create_score)) == 1
 
+    @pytest.mark.parametrize("include_item_results", [False, True])
+    def test_format_keeps_run_scores_when_every_task_fails(
+        self, langfuse_memory_client, monkeypatch, include_item_results
+    ):
+        def failing_task(*, item, **kwargs):
+            raise RuntimeError("boom")
+
+        def availability(*, item_results, **kwargs):
+            return Evaluation(
+                name="successful_items", value=len(item_results), comment="No successes"
+            )
+
+        monkeypatch.setattr(langfuse_memory_client, "create_score", MagicMock())
+        monkeypatch.setattr(langfuse_memory_client, "_get_project_id", lambda: "p")
+        result = langfuse_memory_client.run_experiment(
+            name="exp",
+            data=[{"input": "a"}],
+            task=failing_task,
+            run_evaluators=[availability],
+        )
+        assert result.item_results == []
+        assert result.run_evaluations[0].value == 0
+        assert result.experiment_url is not None
+
+        report = result.format(include_item_results=include_item_results)
+
+        assert "Run Evaluations:" in report
+        assert "successful_items: 0.000" in report
+        assert "No successes" in report
+        assert result.experiment_url in report
+
+    def test_format_with_no_item_or_run_results_keeps_empty_message(self):
+        result = ExperimentResult(
+            name="exp",
+            run_name="run",
+            description=None,
+            item_results=[],
+            run_evaluations=[],
+            experiment_id="exp-id",
+        )
+
+        assert result.format() == "No experiment results to display."
+
     def test_tracing_disabled_skips_project_id_lookup(self, monkeypatch):
         client = Langfuse(
             public_key="pk", secret_key="sk", base_url="http://x", tracing_enabled=False
