@@ -1147,6 +1147,57 @@ def test_chat_completion_service_tier_absent_by_default(
     assert "service_tier" not in model_parameters
 
 
+@pytest.mark.parametrize("tracing_enabled", [True, False])
+def test_chat_completion_captures_tool_selection_settings(
+    tracing_enabled, monkeypatch, request, memory_exporter, get_span, json_attr
+):
+    monkeypatch.setenv("LANGFUSE_TRACING_ENABLED", str(tracing_enabled).lower())
+    langfuse_client = request.getfixturevalue("langfuse_memory_client")
+    openai_client = lf_openai.OpenAI(api_key="test")
+    response = _make_chat_response()
+    messages = [{"role": "user", "content": "How many orders are open?"}]
+    tools = [
+        {
+            "type": "function",
+            "function": {
+                "name": "count_open_orders",
+                "parameters": {"type": "object", "properties": {}},
+            },
+        }
+    ]
+    tool_choice = {"type": "function", "function": {"name": "count_open_orders"}}
+
+    with patch.object(
+        openai_client.chat.completions, "_post", return_value=response
+    ) as post:
+        result = openai_client.chat.completions.create(
+            name="unit-openai-tool-selection",
+            model="gpt-4o-mini",
+            messages=messages,
+            tools=tools,
+            tool_choice=tool_choice,
+            parallel_tool_calls=False,
+        )
+
+    assert result is response
+    body = post.call_args.kwargs["body"]
+    assert body["tool_choice"] == tool_choice
+    assert body["parallel_tool_calls"] is False
+
+    langfuse_client.flush()
+    if not tracing_enabled:
+        assert memory_exporter.get_finished_spans() == []
+        return
+
+    span = get_span("unit-openai-tool-selection")
+    assert json_attr(span, LangfuseOtelSpanAttributes.OBSERVATION_INPUT) == {
+        "messages": messages,
+        "tools": tools,
+        "tool_choice": tool_choice,
+        "parallel_tool_calls": False,
+    }
+
+
 def test_chat_completion_response_service_tier_overrides_request(
     langfuse_memory_client, get_span, json_attr
 ):
