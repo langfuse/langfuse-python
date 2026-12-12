@@ -104,6 +104,53 @@ def test_chat_model_callback_exports_generation_span(
     }
 
 
+def test_chat_model_exports_generation_when_token_details_are_non_int(
+    langfuse_memory_client, get_span, json_attr
+):
+    # _parse_usage raises before generation.update().end() when a detail is not
+    # an int, so the generation span is never exported at all.
+    response = ChatResult(
+        generations=[
+            ChatGeneration(
+                message=AIMessage(content="bonjour"),
+                text="bonjour",
+                generation_info={
+                    "usage_metadata": {
+                        "input_tokens": 100,
+                        "output_tokens": 20,
+                        "total_tokens": 120,
+                        "input_token_details": {"cached_tokens": None},
+                        "output_token_details": {"audio": 1.5},
+                    }
+                },
+            )
+        ],
+        llm_output={"model_name": "gpt-4o-mini"},
+    )
+
+    with patch.object(ChatOpenAI, "_generate", return_value=response):
+        handler = CallbackHandler()
+
+        with langfuse_memory_client.start_as_current_observation(name="parent"):
+            ChatOpenAI(api_key="test", temperature=0).invoke(
+                [HumanMessage(content="hello")],
+                config={"callbacks": [handler]},
+            )
+
+    langfuse_memory_client.flush()
+    parent_span = get_span("parent")
+    generation_span = get_span("ChatOpenAI")
+
+    _assert_parent_child(parent_span, generation_span)
+    assert json_attr(
+        generation_span, LangfuseOtelSpanAttributes.OBSERVATION_USAGE_DETAILS
+    ) == {
+        "input": 100,
+        "output": 20,
+        "total": 120,
+    }
+
+
 def test_chat_model_input_keeps_message_names(
     langfuse_memory_client, get_span, json_attr
 ):
