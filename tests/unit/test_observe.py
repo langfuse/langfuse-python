@@ -2,6 +2,7 @@ import asyncio
 import contextvars
 import gc
 import json
+import types
 from typing import Any, AsyncGenerator, Generator, cast
 
 import pytest
@@ -9,6 +10,7 @@ import pytest
 from langfuse import observe
 from langfuse._client.attributes import LangfuseOtelSpanAttributes
 from langfuse._client.observe import (
+    _ContextBoundAwaitable,
     _ContextPreservedAsyncGeneratorWrapper,
     _ContextPreservedSyncGeneratorWrapper,
 )
@@ -570,3 +572,54 @@ async def test_observe_async_generator_supports_anyio_cancel_scope(
             yield 2
 
     assert [item async for item in scoped_stream()] == [1, 2]
+
+
+def test_async_generator_wrapper_works_under_trio() -> None:
+    trio = pytest.importorskip("trio")
+    marker = contextvars.ContextVar("marker", default="ambient")
+
+    async def generator() -> AsyncGenerator[str, None]:
+        yield marker.get()
+        await trio.sleep(0)
+        yield marker.get()
+
+    context = contextvars.copy_context()
+    context.run(marker.set, "preserved")
+
+    async def consume() -> list[str]:
+        wrapper = _ContextPreservedAsyncGeneratorWrapper(
+            generator(), context, cast(Any, SpanRecorder()), False, None
+        )
+        return [item async for item in wrapper]
+
+    assert trio.run(consume) == ["preserved", "preserved"]
+
+
+@types.coroutine
+def _suspend() -> Generator[None, None, None]:
+    yield
+
+
+def test_context_bound_awaitable_close_closes_inner_in_context() -> None:
+    marker = contextvars.ContextVar("marker", default="ambient")
+    seen: list[str] = []
+
+    async def inner() -> None:
+        try:
+            await _suspend()
+        finally:
+            seen.append(marker.get())
+
+    context = contextvars.copy_context()
+    context.run(marker.set, "preserved")
+
+    async def outer() -> None:
+        await _ContextBoundAwaitable(inner(), context)
+
+    coroutine = outer()
+    coroutine.send(None)
+    # Closing the outer coroutine mid-await must close the inner one too,
+    # running its cleanup in the preserved context.
+    coroutine.close()
+
+    assert seen == ["preserved"]
