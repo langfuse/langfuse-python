@@ -187,3 +187,34 @@ def test_is_default_export_span_rejects_unknown():
         )
         is False
     )
+
+
+def test_is_default_export_span_mcp_sdk_v2_spans():
+    """Export MCP tools/call and prompts/get spans while skipping protocol-only spans."""
+    tool_call_span = _make_span(
+        scope_name="mcp",
+        attributes={
+            "mcp.method.name": "tools/call",
+            "mcp.protocol.version": "2025-11-25",
+            "gen_ai.operation.name": "execute_tool",
+            "gen_ai.tool.name": "search_books",
+        },
+    )
+    prompt_get_span = _make_span(
+        scope_name="mcp",
+        attributes={
+            "mcp.method.name": "prompts/get",
+            "gen_ai.prompt.name": "summarize",
+        },
+    )
+    tools_list_span = _make_span(
+        scope_name="mcp",
+        attributes={
+            "mcp.method.name": "tools/list",
+            "mcp.protocol.version": "2025-11-25",
+        },
+    )
+
+    assert is_default_export_span(tool_call_span) is True
+    assert is_default_export_span(prompt_get_span) is True
+    assert is_default_export_span(tools_list_span) is False
