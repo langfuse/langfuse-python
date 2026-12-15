@@ -6,6 +6,7 @@ import pydantic
 import typing_extensions
 from ....core.pydantic_utilities import UniversalBaseModel
 from ....core.serialization import FieldMetadata
+from .dashboard_widget_chart_threshold import DashboardWidgetChartThreshold
 from .dashboard_widget_chart_type import DashboardWidgetChartType
 from .dashboard_widget_default_sort import DashboardWidgetDefaultSort
 
@@ -18,6 +19,10 @@ class DashboardWidgetChartConfig(UniversalBaseModel):
     `row_limit` applies to total-value charts and pivot tables.
     `bins` applies to histograms.
     `defaultSort` applies to pivot tables.
+    `thresholds` applies to number tiles. Each entry is a chart threshold:
+    a raw metric value, an operator, a Tailwind palette colour, and an
+    optional label. A strict operator leaves an equal value in the less
+    severe band. Missing measurements stay neutral.
     """
 
     type: DashboardWidgetChartType
@@ -27,6 +32,7 @@ class DashboardWidgetChartConfig(UniversalBaseModel):
     default_sort: typing_extensions.Annotated[
         typing.Optional[DashboardWidgetDefaultSort], FieldMetadata(alias="defaultSort")
     ] = None
+    thresholds: typing.Optional[typing.List[DashboardWidgetChartThreshold]] = None
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(
         extra="allow", frozen=True

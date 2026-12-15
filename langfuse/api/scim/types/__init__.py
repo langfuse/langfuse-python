@@ -28,7 +28,6 @@ if typing.TYPE_CHECKING:
     from .scim_patch_operation import ScimPatchOperation
     from .scim_patch_request import ScimPatchRequest
     from .scim_user import ScimUser
-    from .scim_user_summary import ScimUserSummary
     from .scim_users_list_response import ScimUsersListResponse
     from .service_provider_config import ServiceProviderConfig
     from .user_meta import UserMeta
@@ -55,7 +54,6 @@ _dynamic_imports: typing.Dict[str, str] = {
     "ScimPatchOperation": ".scim_patch_operation",
     "ScimPatchRequest": ".scim_patch_request",
     "ScimUser": ".scim_user",
-    "ScimUserSummary": ".scim_user_summary",
     "ScimUsersListResponse": ".scim_users_list_response",
     "ServiceProviderConfig": ".service_provider_config",
     "UserMeta": ".user_meta",
@@ -112,7 +110,6 @@ __all__ = [
     "ScimPatchOperation",
     "ScimPatchRequest",
     "ScimUser",
-    "ScimUserSummary",
     "ScimUsersListResponse",
     "ServiceProviderConfig",
     "UserMeta",
