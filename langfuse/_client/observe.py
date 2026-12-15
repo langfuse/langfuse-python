@@ -120,9 +120,10 @@ class LangfuseDecorator:
             as_type (Optional[Literal]): Set the observation type. Supported values:
                     "generation", "span", "agent", "tool", "chain", "retriever", "embedding", "evaluator", "guardrail".
                     Observation types are highlighted in the Langfuse UI for filtering and visualization.
-                    The types "generation" and "embedding" create a span on which additional attributes such as model,
-                    usage_details, and cost_details can be set — use `as_type="generation"` for LLM calls and update the
-                    observation via `langfuse.update_current_generation(...)` inside the function.
+                    The types "generation" and "embedding" create a span on which additional attributes such as model
+                    can be set — use `as_type="generation"` for LLM calls and update the observation via
+                    `langfuse.update_current_generation(...)` inside the function. usage_details and cost_details can
+                    be set on any type, e.g. via `langfuse.update_current_span(cost_details=...)` for a paid tool call.
             capture_input (Optional[bool]): Whether to capture the function's arguments as the observation's input.
                     Defaults to the LANGFUSE_OBSERVE_DECORATOR_IO_CAPTURE_ENABLED environment variable (True if unset).
                     Set to False for sensitive or very large inputs, then set input explicitly via

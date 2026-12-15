@@ -683,6 +683,8 @@ class Langfuse:
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
+        usage_details: Optional[Dict[str, int]] = None,
+        cost_details: Optional[Dict[str, float]] = None,
     ) -> LangfuseSpan: ...
 
     @overload
@@ -698,6 +700,8 @@ class Langfuse:
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
+        usage_details: Optional[Dict[str, int]] = None,
+        cost_details: Optional[Dict[str, float]] = None,
     ) -> LangfuseAgent: ...
 
     @overload
@@ -713,6 +717,8 @@ class Langfuse:
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
+        usage_details: Optional[Dict[str, int]] = None,
+        cost_details: Optional[Dict[str, float]] = None,
     ) -> LangfuseTool: ...
 
     @overload
@@ -728,6 +734,8 @@ class Langfuse:
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
+        usage_details: Optional[Dict[str, int]] = None,
+        cost_details: Optional[Dict[str, float]] = None,
     ) -> LangfuseChain: ...
 
     @overload
@@ -743,6 +751,8 @@ class Langfuse:
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
+        usage_details: Optional[Dict[str, int]] = None,
+        cost_details: Optional[Dict[str, float]] = None,
     ) -> LangfuseRetriever: ...
 
     @overload
@@ -758,6 +768,8 @@ class Langfuse:
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
+        usage_details: Optional[Dict[str, int]] = None,
+        cost_details: Optional[Dict[str, float]] = None,
     ) -> LangfuseEvaluator: ...
 
     @overload
@@ -794,6 +806,8 @@ class Langfuse:
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
+        usage_details: Optional[Dict[str, int]] = None,
+        cost_details: Optional[Dict[str, float]] = None,
     ) -> LangfuseGuardrail: ...
 
     def start_observation(
@@ -843,8 +857,8 @@ class Langfuse:
             completion_start_time: When the model started generating (for generation types)
             model: Name/identifier of the AI model used (for generation types)
             model_parameters: Parameters used for the model (for generation types)
-            usage_details: Token usage information (for generation types)
-            cost_details: Cost information (for generation types)
+            usage_details: Usage information, e.g. tokens or units of a paid tool call
+            cost_details: Cost information, e.g. of a model call or a paid tool call
             prompt: Associated prompt template (for generation types)
 
         Returns:
@@ -957,7 +971,7 @@ class Langfuse:
                 prompt=prompt,
             )
         else:
-            # For other types (e.g. span, guardrail), create appropriate class without generation properties
+            # For span-like types (e.g. span, guardrail), create the class without model or prompt properties
             observation_class = self._get_span_class(as_type)
             # Type ignore to prevent overloads of internal _get_span_class function,
             # issue is that LangfuseEvent could be returned and that classes have diff. args
@@ -972,6 +986,8 @@ class Langfuse:
                 version=version,
                 level=level,
                 status_message=status_message,
+                usage_details=usage_details,
+                cost_details=cost_details,
             )
             # span._observation_type = as_type
             # span._otel_span.set_attribute("langfuse.observation.type", as_type)
@@ -1012,6 +1028,8 @@ class Langfuse:
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
+        usage_details: Optional[Dict[str, int]] = None,
+        cost_details: Optional[Dict[str, float]] = None,
         end_on_exit: Optional[bool] = None,
     ) -> _AgnosticContextManager[LangfuseSpan]: ...
 
@@ -1028,6 +1046,8 @@ class Langfuse:
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
+        usage_details: Optional[Dict[str, int]] = None,
+        cost_details: Optional[Dict[str, float]] = None,
         end_on_exit: Optional[bool] = None,
     ) -> _AgnosticContextManager[LangfuseAgent]: ...
 
@@ -1044,6 +1064,8 @@ class Langfuse:
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
+        usage_details: Optional[Dict[str, int]] = None,
+        cost_details: Optional[Dict[str, float]] = None,
         end_on_exit: Optional[bool] = None,
     ) -> _AgnosticContextManager[LangfuseTool]: ...
 
@@ -1060,6 +1082,8 @@ class Langfuse:
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
+        usage_details: Optional[Dict[str, int]] = None,
+        cost_details: Optional[Dict[str, float]] = None,
         end_on_exit: Optional[bool] = None,
     ) -> _AgnosticContextManager[LangfuseChain]: ...
 
@@ -1076,6 +1100,8 @@ class Langfuse:
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
+        usage_details: Optional[Dict[str, int]] = None,
+        cost_details: Optional[Dict[str, float]] = None,
         end_on_exit: Optional[bool] = None,
     ) -> _AgnosticContextManager[LangfuseRetriever]: ...
 
@@ -1092,6 +1118,8 @@ class Langfuse:
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
+        usage_details: Optional[Dict[str, int]] = None,
+        cost_details: Optional[Dict[str, float]] = None,
         end_on_exit: Optional[bool] = None,
     ) -> _AgnosticContextManager[LangfuseEvaluator]: ...
 
@@ -1130,6 +1158,8 @@ class Langfuse:
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
+        usage_details: Optional[Dict[str, int]] = None,
+        cost_details: Optional[Dict[str, float]] = None,
         end_on_exit: Optional[bool] = None,
     ) -> _AgnosticContextManager[LangfuseGuardrail]: ...
 
@@ -1316,6 +1346,8 @@ class Langfuse:
                             version=version,
                             level=level,
                             status_message=status_message,
+                            usage_details=usage_details,
+                            cost_details=cost_details,
                         ),
                     )
 
@@ -1339,6 +1371,8 @@ class Langfuse:
                     version=version,
                     level=level,
                     status_message=status_message,
+                    usage_details=usage_details,
+                    cost_details=cost_details,
                 ),
             )
 
@@ -1356,6 +1390,8 @@ class Langfuse:
             version=version,
             level=level,
             status_message=status_message,
+            usage_details=usage_details,
+            cost_details=cost_details,
         )
 
     def _get_span_class(
@@ -1513,6 +1549,8 @@ class Langfuse:
                     "version": version,
                     "level": level,
                     "status_message": status_message,
+                    "usage_details": usage_details,
+                    "cost_details": cost_details,
                 }
 
                 if span_class in [
@@ -1524,12 +1562,9 @@ class Langfuse:
                             "completion_start_time": completion_start_time,
                             "model": model,
                             "model_parameters": model_parameters,
-                            "usage_details": usage_details,
-                            "cost_details": cost_details,
                             "prompt": prompt,
                         }
                     )
-                # For span-like types (span, agent, tool, chain, retriever, evaluator, guardrail), no generation properties needed
 
                 yield span_class(**common_args)  # type: ignore[arg-type]
 
@@ -1644,6 +1679,8 @@ class Langfuse:
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
+        usage_details: Optional[Dict[str, int]] = None,
+        cost_details: Optional[Dict[str, float]] = None,
     ) -> None:
         """Update the current active span with new information.
 
@@ -1659,6 +1696,8 @@ class Langfuse:
             version: Version identifier for the code or component
             level: Importance level of the span (info, warning, error)
             status_message: Optional status message for the span
+            usage_details: Usage information, e.g. units of a paid tool call
+            cost_details: Cost information, e.g. of a paid tool call
 
         Example:
             ```python
@@ -1705,6 +1744,8 @@ class Langfuse:
                 version=version,
                 level=level,
                 status_message=status_message,
+                usage_details=usage_details,
+                cost_details=cost_details,
             )
 
     def set_current_trace_as_public(self) -> None:
