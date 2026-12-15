@@ -1,10 +1,13 @@
 import base64
 import json
+import os
 import threading
+from collections import ChainMap, UserDict
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from enum import Enum
 from pathlib import Path
+from types import MappingProxyType
 from uuid import UUID
 
 import httpx
@@ -131,6 +134,29 @@ def test_langfuse_media_reference_without_reference_string_falls_back_to_dict():
     )
     serializer = EventSerializer()
     assert json.loads(serializer.encode(ref))["media_id"] == "media-id"
+
+
+@pytest.mark.parametrize(
+    "mapping",
+    [
+        UserDict({"a": 1, "b": {"c": [1, 2]}}),
+        ChainMap({"a": 1}, {"b": {"c": [1, 2]}}),
+        MappingProxyType({"a": 1, "b": {"c": [1, 2]}}),
+    ],
+)
+def test_dict_like_objects_keep_their_items(mapping):
+    assert json.loads(EventSerializer().encode(mapping)) == {
+        "a": 1,
+        "b": {"c": [1, 2]},
+    }
+
+
+def test_headers_and_environ_are_not_expanded(monkeypatch):
+    monkeypatch.setenv("SOME_API_KEY", "secret-value")
+    headers = httpx.Headers({"Authorization": "Bearer secret-value"})
+
+    assert "secret-value" not in EventSerializer().encode(headers)
+    assert "secret-value" not in EventSerializer().encode(os.environ)
 
 
 def test_path():
