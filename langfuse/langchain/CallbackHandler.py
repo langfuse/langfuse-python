@@ -1675,7 +1675,7 @@ def _parse_usage_model(usage: Union[pydantic.BaseModel, dict]) -> Any:
             prompt_tokens_details = usage_model.pop("prompt_tokens_details")
 
             for key, value in prompt_tokens_details.items():
-                if not isinstance(value, int):
+                if not isinstance(value, int) or isinstance(value, bool):
                     continue
 
                 usage_model[f"input_{key}"] = value
@@ -1701,6 +1701,22 @@ def _parse_usage_model(usage: Union[pydantic.BaseModel, dict]) -> Any:
 
                     if "input" in usage_model:
                         usage_model["input"] = max(0, usage_model["input"] - value)
+
+        # OpenAI / LiteLLM / OpenRouter / DeepSeek - completion_tokens_details as dict
+        # e.g. {"reasoning_tokens": 2048, "audio_tokens": 0}
+        if "completion_tokens_details" in usage_model and isinstance(
+            usage_model["completion_tokens_details"], dict
+        ):
+            completion_tokens_details = usage_model.pop("completion_tokens_details")
+
+            for key, value in completion_tokens_details.items():
+                if not isinstance(value, int) or isinstance(value, bool):
+                    continue
+
+                usage_model[f"output_{key}"] = value
+
+                if "output" in usage_model:
+                    usage_model["output"] = max(0, usage_model["output"] - value)
 
         # Vertex AI
         if "candidates_tokens_details" in usage_model and isinstance(
@@ -1752,7 +1768,7 @@ def _parse_usage_model(usage: Union[pydantic.BaseModel, dict]) -> Any:
             total_cache_creation_tokens = 0
 
             for key, value in cache_creation.items():
-                if not isinstance(value, int):
+                if not isinstance(value, int) or isinstance(value, bool):
                     continue
 
                 usage_model[f"cache_creation_{key}"] = value
@@ -1765,7 +1781,11 @@ def _parse_usage_model(usage: Union[pydantic.BaseModel, dict]) -> Any:
                     "cache_creation_input_tokens", total_cache_creation_tokens
                 )
 
-    usage_model = {k: v for k, v in usage_model.items() if isinstance(v, int)}
+    usage_model = {
+        k: v
+        for k, v in usage_model.items()
+        if isinstance(v, int) and not isinstance(v, bool)
+    }
 
     return usage_model if usage_model else None
 
