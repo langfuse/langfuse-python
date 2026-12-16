@@ -1211,14 +1211,14 @@ class Langfuse:
             version: Version identifier for the code or component
             level: Importance level of the observation (info, warning, error)
             status_message: Optional status message for the observation
+            usage_details: Usage information, e.g. tokens or units of a paid tool call
+            cost_details: Cost information, e.g. of a model call or a paid tool call
             end_on_exit (default: True): Whether to end the span automatically when leaving the context manager. If False, the span must be manually ended to avoid memory leaks.
 
             The following parameters are available when as_type is: "generation" or "embedding".
             completion_start_time: When the model started generating the response
             model: Name/identifier of the AI model used (e.g., "gpt-4")
             model_parameters: Parameters used for the model (e.g., temperature, max_tokens)
-            usage_details: Token usage information (e.g., prompt_tokens, completion_tokens)
-            cost_details: Cost information for the model call
             prompt: Associated prompt template from Langfuse prompt management
 
         Returns:

@@ -309,8 +309,8 @@ class LangfuseObservationWrapper:
             completion_start_time: When the model started generating the response
             model: Name/identifier of the AI model used (e.g., "gpt-4")
             model_parameters: Parameters used for the model (e.g., temperature, max_tokens)
-            usage_details: Token usage information (e.g., prompt_tokens, completion_tokens)
-            cost_details: Cost information for the model call
+            usage_details: Usage information, e.g. tokens or units of a paid tool call
+            cost_details: Cost information, e.g. of a model call or a paid tool call
             prompt: Associated prompt template from Langfuse prompt management
         """
         self._otel_span = otel_span
