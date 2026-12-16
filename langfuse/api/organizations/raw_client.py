@@ -30,13 +30,19 @@ class RawOrganizationsClient:
         self._client_wrapper = client_wrapper
 
     def get_organization_memberships(
-        self, *, request_options: typing.Optional[RequestOptions] = None
+        self,
+        *,
+        email: typing.Optional[str] = None,
+        request_options: typing.Optional[RequestOptions] = None,
     ) -> HttpResponse[MembershipsResponse]:
         """
         Get all memberships for the organization associated with the API key (requires organization-scoped API key)
 
         Parameters
         ----------
+        email : typing.Optional[str]
+            Only return the membership of the user with this email (case-insensitive). Returns an empty list if no member of the organization matches.
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -47,6 +53,9 @@ class RawOrganizationsClient:
         _response = self._client_wrapper.httpx_client.request(
             "api/public/organizations/memberships",
             method="GET",
+            params={
+                "email": email,
+            },
             request_options=request_options,
         )
         try:
@@ -871,13 +880,19 @@ class AsyncRawOrganizationsClient:
         self._client_wrapper = client_wrapper
 
     async def get_organization_memberships(
-        self, *, request_options: typing.Optional[RequestOptions] = None
+        self,
+        *,
+        email: typing.Optional[str] = None,
+        request_options: typing.Optional[RequestOptions] = None,
     ) -> AsyncHttpResponse[MembershipsResponse]:
         """
         Get all memberships for the organization associated with the API key (requires organization-scoped API key)
 
         Parameters
         ----------
+        email : typing.Optional[str]
+            Only return the membership of the user with this email (case-insensitive). Returns an empty list if no member of the organization matches.
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -888,6 +903,9 @@ class AsyncRawOrganizationsClient:
         _response = await self._client_wrapper.httpx_client.request(
             "api/public/organizations/memberships",
             method="GET",
+            params={
+                "email": email,
+            },
             request_options=request_options,
         )
         try:

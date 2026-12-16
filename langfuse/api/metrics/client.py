@@ -69,8 +69,9 @@ class MetricsClient:
         - `inputTokens` - Sum of input tokens consumed
         - `outputTokens` - Sum of output tokens produced
         - `totalTokens` - Sum of all tokens consumed
-        - `outputTokensPerSecond` - Output tokens per second
-        - `tokensPerSecond` - Total tokens per second
+        - `inputTokensPerSecond` - Input tokens per second (start to end)
+        - `outputTokensPerSecond` - Output tokens per second (first token to end)
+        - `tokensPerSecond` - Total tokens (input + output) per second (start to end)
         - `inputCost` - Input cost (USD)
         - `outputCost` - Output cost (USD)
         - `totalCost` - Total cost (USD)
@@ -319,8 +320,9 @@ class AsyncMetricsClient:
         - `inputTokens` - Sum of input tokens consumed
         - `outputTokens` - Sum of output tokens produced
         - `totalTokens` - Sum of all tokens consumed
-        - `outputTokensPerSecond` - Output tokens per second
-        - `tokensPerSecond` - Total tokens per second
+        - `inputTokensPerSecond` - Input tokens per second (start to end)
+        - `outputTokensPerSecond` - Output tokens per second (first token to end)
+        - `tokensPerSecond` - Total tokens (input + output) per second (start to end)
         - `inputCost` - Input cost (USD)
         - `outputCost` - Output cost (USD)
         - `totalCost` - Total cost (USD)

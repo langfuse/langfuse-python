@@ -25,7 +25,6 @@ from .types.scim_groups_list_response import ScimGroupsListResponse
 from .types.scim_name import ScimName
 from .types.scim_patch_operation import ScimPatchOperation
 from .types.scim_user import ScimUser
-from .types.scim_user_summary import ScimUserSummary
 from .types.scim_users_list_response import ScimUsersListResponse
 from .types.service_provider_config import ServiceProviderConfig
 
@@ -790,7 +789,7 @@ class RawScimClient:
         active: typing.Optional[bool] = OMIT,
         roles: typing.Optional[typing.Sequence[str]] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
-    ) -> HttpResponse[ScimUserSummary]:
+    ) -> HttpResponse[ScimUser]:
         """
         Replace a user's organization membership (requires organization-scoped API key). `active: true` adds the user to the organization, `active: false` removes them. When `roles` is set, the first valid role is applied to the membership; when it is omitted, an existing membership keeps its role and a new one gets the `NONE` role. A request that sends `roles` without `active` updates the role of an existing member. Other user attributes are ignored.
 
@@ -812,7 +811,7 @@ class RawScimClient:
 
         Returns
         -------
-        HttpResponse[ScimUserSummary]
+        HttpResponse[ScimUser]
         """
         _response = self._client_wrapper.httpx_client.request(
             f"api/public/scim/Users/{jsonable_encoder(user_id)}",
@@ -828,9 +827,9 @@ class RawScimClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    ScimUserSummary,
+                    ScimUser,
                     parse_obj_as(
-                        type_=ScimUserSummary,  # type: ignore
+                        type_=ScimUser,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -912,7 +911,7 @@ class RawScimClient:
         request_options: typing.Optional[RequestOptions] = None,
     ) -> HttpResponse[ScimUser]:
         """
-        Update a user's organization membership with a SCIM PatchOp (requires organization-scoped API key). Only `replace` operations whose value sets `active` are supported: `active: true` adds the user to the organization with the `NONE` role if they are not a member yet, `active: false` removes them.
+        Update a user's organization membership with a SCIM PatchOp (requires organization-scoped API key). Acts on `active` and `roles` in `add` or `replace` operations, set with a `path` or a pathless object value; other attributes and `remove` operations are ignored. `active: true` adds the user to the organization with the `NONE` role if they are not a member yet, `roles` sets the organization role, and `active: false` removes the user and returns 204 No Content.
 
         Parameters
         ----------
@@ -2498,7 +2497,7 @@ class AsyncRawScimClient:
         active: typing.Optional[bool] = OMIT,
         roles: typing.Optional[typing.Sequence[str]] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
-    ) -> AsyncHttpResponse[ScimUserSummary]:
+    ) -> AsyncHttpResponse[ScimUser]:
         """
         Replace a user's organization membership (requires organization-scoped API key). `active: true` adds the user to the organization, `active: false` removes them. When `roles` is set, the first valid role is applied to the membership; when it is omitted, an existing membership keeps its role and a new one gets the `NONE` role. A request that sends `roles` without `active` updates the role of an existing member. Other user attributes are ignored.
 
@@ -2520,7 +2519,7 @@ class AsyncRawScimClient:
 
         Returns
         -------
-        AsyncHttpResponse[ScimUserSummary]
+        AsyncHttpResponse[ScimUser]
         """
         _response = await self._client_wrapper.httpx_client.request(
             f"api/public/scim/Users/{jsonable_encoder(user_id)}",
@@ -2536,9 +2535,9 @@ class AsyncRawScimClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    ScimUserSummary,
+                    ScimUser,
                     parse_obj_as(
-                        type_=ScimUserSummary,  # type: ignore
+                        type_=ScimUser,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -2620,7 +2619,7 @@ class AsyncRawScimClient:
         request_options: typing.Optional[RequestOptions] = None,
     ) -> AsyncHttpResponse[ScimUser]:
         """
-        Update a user's organization membership with a SCIM PatchOp (requires organization-scoped API key). Only `replace` operations whose value sets `active` are supported: `active: true` adds the user to the organization with the `NONE` role if they are not a member yet, `active: false` removes them.
+        Update a user's organization membership with a SCIM PatchOp (requires organization-scoped API key). Acts on `active` and `roles` in `add` or `replace` operations, set with a `path` or a pathless object value; other attributes and `remove` operations are ignored. `active: true` adds the user to the organization with the `NONE` role if they are not a member yet, `roles` sets the organization role, and `active: false` removes the user and returns 204 No Content.
 
         Parameters
         ----------
