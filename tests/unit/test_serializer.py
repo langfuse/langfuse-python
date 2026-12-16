@@ -157,6 +157,8 @@ def test_headers_and_environ_are_not_expanded(monkeypatch):
 
     assert "secret-value" not in EventSerializer().encode(headers)
     assert "secret-value" not in EventSerializer().encode(os.environ)
+    assert "secret-value" not in EventSerializer().encode(ChainMap({}, os.environ))
+    assert "secret-value" not in EventSerializer().encode(ChainMap({}, headers))
 
 
 def test_path():

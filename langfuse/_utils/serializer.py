@@ -229,7 +229,11 @@ class EventSerializer(JSONEncoder):
             # These would otherwise be emptied by the __slots__ branch below. Other
             # Mapping types are left out on purpose: HTTP headers and os.environ
             # are mappings too, and their items can hold credentials.
-            if isinstance(obj, (UserDict, ChainMap, MappingProxyType)):
+            if isinstance(obj, (UserDict, MappingProxyType)) or (
+                # A ChainMap is often layered on top of os.environ
+                isinstance(obj, ChainMap)
+                and all(isinstance(m, (dict, UserDict)) for m in obj.maps)
+            ):
                 return {self.default(k): self.default(v) for k, v in obj.items()}
 
             # Never expand SDK/HTTP runtime objects via __slots__/__dict__, as
