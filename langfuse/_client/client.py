@@ -2126,9 +2126,12 @@ class Langfuse:
             timestamp = timestamp.replace(tzinfo=timezone.utc)
 
         try:
-            # The model turned bools and ints into floats (True -> 1.0); keep that.
-            if isinstance(value, (bool, int)):
-                value = float(value)
+            # The model coerced non-str numeric values (bool, int, numpy.bool_, Decimal, etc.) to float.
+            if not isinstance(value, str) and value is not None:
+                try:
+                    value = float(value)
+                except (TypeError, ValueError):
+                    pass
 
             score = {
                 "id": score_id,
