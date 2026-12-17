@@ -260,6 +260,10 @@ class LangfuseMedia:
         if not all(key in parsed_data for key in ["type", "id", "source"]):
             raise ValueError("Missing required fields in reference string")
 
+        # The id ends up in the API request path, so only allow URL-safe ids
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", parsed_data["id"]):
+            raise ValueError("Invalid media id in reference string")
+
         return ParsedMediaReference(
             media_id=parsed_data["id"],
             source=parsed_data["source"],
