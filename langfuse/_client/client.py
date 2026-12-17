@@ -4103,7 +4103,9 @@ class Langfuse:
             else:
                 prompt = TextPromptClient(prompt_response)
 
-            if self._resources is not None:
+            # cache_ttl_seconds=0 disables caching: the fetch must not write an
+            # entry that default-TTL callers would then read back.
+            if self._resources is not None and ttl_seconds != 0:
                 self._resources.prompt_cache.set(cache_key, prompt, ttl_seconds)
 
             return prompt
