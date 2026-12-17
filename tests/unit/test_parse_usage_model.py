@@ -148,3 +148,62 @@ def test_priority_tier_not_subtracted():
     # Priority keys are still stored with prefixed names
     assert result["input_priority"] == 13
     assert result["output_priority"] == 1
+
+
+def test_completion_tokens_details_dict_reasoning_tokens():
+    """OpenAI/LiteLLM/DeepSeek: completion_tokens_details dict without prompt_tokens_details."""
+    usage = {
+        "prompt_tokens": 1000,
+        "completion_tokens": 2500,
+        "total_tokens": 3500,
+        "completion_tokens_details": {"reasoning_tokens": 2000},
+    }
+    result = _parse_usage_model(usage)
+    assert result["input"] == 1000
+    assert result["output"] == 500  # 2500 - 2000
+    assert result["total"] == 3500
+    assert result["output_reasoning_tokens"] == 2000
+
+
+def test_completion_tokens_details_dict_with_gateway_extra_fields():
+    """OpenRouter/LiteLLM: extra top-level fields (including booleans) preserve reasoning tokens and exclude bools."""
+    usage = {
+        "prompt_tokens": 1200,
+        "completion_tokens": 800,
+        "total_tokens": 2000,
+        "prompt_tokens_details": {"cached_tokens": 400},
+        "completion_tokens_details": {
+            "reasoning_tokens": 600,
+            "audio_tokens": 0,
+            "ignored_none": None,
+            "ignored_bool": True,
+        },
+        "cost": 0.0123,
+        "is_byok": False,
+    }
+    result = _parse_usage_model(usage)
+    assert result == {
+        "input": 800,  # 1200 - 400
+        "output": 200,  # 800 - 600
+        "total": 2000,
+        "input_cached_tokens": 400,
+        "output_reasoning_tokens": 600,
+        "output_audio_tokens": 0,
+    }
+    assert "is_byok" not in result
+    assert "output_ignored_none" not in result
+    assert "output_ignored_bool" not in result
+
+
+def test_completion_tokens_details_dict_empty():
+    """Empty dict completion_tokens_details — no crash, output unchanged."""
+    usage = {
+        "prompt_tokens": 1000,
+        "completion_tokens": 250,
+        "total_tokens": 1250,
+        "completion_tokens_details": {},
+    }
+    result = _parse_usage_model(usage)
+    assert result["input"] == 1000
+    assert result["output"] == 250
+    assert result["total"] == 1250
