@@ -3,6 +3,7 @@
 import datetime as dt
 import enum
 import math
+import sys
 from asyncio import Queue
 from collections.abc import Sequence
 from dataclasses import asdict, is_dataclass
@@ -74,6 +75,37 @@ def _get_redacted_runtime_types() -> tuple[type[Any], ...]:
         httpx.AsyncClient,
     )
     return _REDACTED_RUNTIME_TYPES
+
+
+_PROVIDER_CLIENT_TYPE_NAMES = {
+    "openai": ("OpenAI", "AsyncOpenAI"),
+    "anthropic": (
+        "Anthropic",
+        "AsyncAnthropic",
+        "AnthropicBedrock",
+        "AsyncAnthropicBedrock",
+        "AnthropicVertex",
+        "AsyncAnthropicVertex",
+    ),
+}
+
+
+def _get_provider_client_types() -> tuple[type[Any], ...]:
+    """Return the provider SDK client types whose packages are already imported.
+
+    These clients keep credentials (API keys, AWS secret keys, access tokens) as
+    plain attributes. A client can only exist once its package is imported, so
+    this never imports one.
+    """
+    client_types = []
+    for module_name, type_names in _PROVIDER_CLIENT_TYPE_NAMES.items():
+        module = sys.modules.get(module_name)
+        for type_name in type_names:
+            client_type = getattr(module, type_name, None)
+            if isinstance(client_type, type):
+                client_types.append(client_type)
+
+    return tuple(client_types)
 
 
 class EventSerializer(JSONEncoder):
@@ -225,8 +257,11 @@ class EventSerializer(JSONEncoder):
                 return [self.default(item) for item in obj]
 
             # Never expand SDK/HTTP runtime objects via __slots__/__dict__, as
-            # they hold credentials (secret_key, Basic Auth headers) and large internal state.
-            if isinstance(obj, _get_redacted_runtime_types()):
+            # they hold credentials (secret_key, Basic Auth headers, provider API
+            # keys) and large internal state.
+            if isinstance(obj, _get_redacted_runtime_types()) or isinstance(
+                obj, _get_provider_client_types()
+            ):
                 return f"<{type(obj).__name__}>"
 
             if hasattr(obj, "__slots__"):
