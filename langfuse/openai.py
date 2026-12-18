@@ -397,6 +397,12 @@ def _extract_chat_prompt(kwargs: Any) -> Any:
         if value is not None and not _is_not_given(value):
             prompt.update({key: value})
 
+    if "tools" in prompt:
+        for key in ("tool_choice", "parallel_tool_calls"):
+            value = kwargs.get(key)
+            if value is not None and not _is_not_given(value):
+                prompt[key] = _serialize_openai_value(value)
+
     if prompt:
         # uf user provided functions, we need to send these together with messages to langfuse
         prompt.update(
