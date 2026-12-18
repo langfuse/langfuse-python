@@ -21,6 +21,7 @@ if typing.TYPE_CHECKING:
     from .dashboard_widget import DashboardWidget
     from .dashboard_widget_chart_config import DashboardWidgetChartConfig
     from .dashboard_widget_chart_config_input import DashboardWidgetChartConfigInput
+    from .dashboard_widget_chart_threshold import DashboardWidgetChartThreshold
     from .dashboard_widget_chart_type import DashboardWidgetChartType
     from .dashboard_widget_default_sort import DashboardWidgetDefaultSort
     from .dashboard_widget_dimension import DashboardWidgetDimension
@@ -31,6 +32,7 @@ if typing.TYPE_CHECKING:
     from .dashboard_widget_metric_aggregation import DashboardWidgetMetricAggregation
     from .dashboard_widget_read import DashboardWidgetRead
     from .dashboard_widget_sort_order import DashboardWidgetSortOrder
+    from .dashboard_widget_threshold_operator import DashboardWidgetThresholdOperator
     from .dashboard_widget_view import DashboardWidgetView
     from .dashboard_widget_view_with_legacy import DashboardWidgetViewWithLegacy
     from .delete_dashboard_widget_response import DeleteDashboardWidgetResponse
@@ -57,6 +59,7 @@ _dynamic_imports: typing.Dict[str, str] = {
     "DashboardWidget": ".dashboard_widget",
     "DashboardWidgetChartConfig": ".dashboard_widget_chart_config",
     "DashboardWidgetChartConfigInput": ".dashboard_widget_chart_config_input",
+    "DashboardWidgetChartThreshold": ".dashboard_widget_chart_threshold",
     "DashboardWidgetChartType": ".dashboard_widget_chart_type",
     "DashboardWidgetDefaultSort": ".dashboard_widget_default_sort",
     "DashboardWidgetDimension": ".dashboard_widget_dimension",
@@ -67,6 +70,7 @@ _dynamic_imports: typing.Dict[str, str] = {
     "DashboardWidgetMetricAggregation": ".dashboard_widget_metric_aggregation",
     "DashboardWidgetRead": ".dashboard_widget_read",
     "DashboardWidgetSortOrder": ".dashboard_widget_sort_order",
+    "DashboardWidgetThresholdOperator": ".dashboard_widget_threshold_operator",
     "DashboardWidgetView": ".dashboard_widget_view",
     "DashboardWidgetViewWithLegacy": ".dashboard_widget_view_with_legacy",
     "DeleteDashboardWidgetResponse": ".delete_dashboard_widget_response",
@@ -123,6 +127,7 @@ __all__ = [
     "DashboardWidget",
     "DashboardWidgetChartConfig",
     "DashboardWidgetChartConfigInput",
+    "DashboardWidgetChartThreshold",
     "DashboardWidgetChartType",
     "DashboardWidgetDefaultSort",
     "DashboardWidgetDimension",
@@ -133,6 +138,7 @@ __all__ = [
     "DashboardWidgetMetricAggregation",
     "DashboardWidgetRead",
     "DashboardWidgetSortOrder",
+    "DashboardWidgetThresholdOperator",
     "DashboardWidgetView",
     "DashboardWidgetViewWithLegacy",
     "DeleteDashboardWidgetResponse",
