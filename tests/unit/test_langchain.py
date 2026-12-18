@@ -140,6 +140,34 @@ def test_chat_model_input_keeps_message_names(
     ]
 
 
+def test_chat_model_input_keeps_tool_error_status(
+    langfuse_memory_client, get_span, json_attr
+):
+    response = ChatResult(generations=[ChatGeneration(message=AIMessage(content="ok"))])
+    with patch.object(ChatOpenAI, "_generate", return_value=response):
+        ChatOpenAI(api_key="test").invoke(
+            [
+                AIMessage(
+                    content="",
+                    tool_calls=[
+                        {"name": "lookup", "args": {}, "id": "call_1"},
+                        {"name": "lookup", "args": {}, "id": "call_2"},
+                    ],
+                ),
+                ToolMessage(content="empty", tool_call_id="call_1", status="error"),
+                ToolMessage(content="empty", tool_call_id="call_2"),
+            ],
+            config={"callbacks": [CallbackHandler()]},
+        )
+
+    langfuse_memory_client.flush()
+    messages = json_attr(
+        get_span("ChatOpenAI"), LangfuseOtelSpanAttributes.OBSERVATION_INPUT
+    )
+    assert messages[1]["status"] == "error"
+    assert messages[2] == {"role": "tool", "content": "empty", "tool_call_id": "call_2"}
+
+
 def test_llm_callback_exports_generation_span(langfuse_memory_client, get_span):
     response = LLMResult(
         generations=[[Generation(text="sockzilla")]],
