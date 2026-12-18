@@ -15,6 +15,7 @@ from opentelemetry import trace as otel_trace_api
 from langfuse import Evaluation, RegressionError, RunnerContext
 from langfuse._client.attributes import LangfuseOtelSpanAttributes
 from langfuse._client.client import Langfuse
+from langfuse._client.constants import LANGFUSE_SDK_EXPERIMENT_ENVIRONMENT
 from langfuse._client.datasets import DatasetClient
 from langfuse.api import DatasetItem, DatasetStatus
 from langfuse.batch_evaluation import CompositeEvaluatorFunction
@@ -965,3 +966,78 @@ class TestExperimentEventLoop:
         await beat
 
         assert max(gaps) < 0.25
+
+
+class TestExperimentScoreEnvironment:
+    def test_experiment_scores_use_sdk_experiment_environment(
+        self, langfuse_memory_client, memory_exporter, monkeypatch
+    ):
+        monkeypatch.setattr(langfuse_memory_client, "_environment", "production")
+        monkeypatch.setattr(langfuse_memory_client, "_get_project_id", lambda: "p")
+
+        score_events = []
+        assert langfuse_memory_client._resources is not None
+
+        def capture_score_event(event, *, force_sample=False):
+            score_events.append(event)
+
+        monkeypatch.setattr(
+            langfuse_memory_client._resources,
+            "add_score_task",
+            capture_score_event,
+        )
+
+        result = langfuse_memory_client.run_experiment(
+            name="env-isolation-exp",
+            data=[{"input": "hello", "expected_output": "hello"}],
+            task=lambda *, item, **kwargs: item["input"],
+            evaluators=[
+                lambda **kwargs: Evaluation(name="item_accuracy", value=1.0),
+            ],
+            composite_evaluator=lambda **kwargs: Evaluation(
+                name="composite_score", value=0.9
+            ),
+            run_evaluators=[
+                lambda **kwargs: Evaluation(name="run_avg", value=0.95),
+            ],
+        )
+
+        assert len(result.item_results) == 1
+        item_result = result.item_results[0]
+        assert result.experiment_id is not None
+
+        task_spans = [
+            s
+            for s in memory_exporter.get_finished_spans()
+            if s.name == "experiment-item-task"
+        ]
+        assert len(task_spans) == 1
+        task_span_id = f"{task_spans[0].context.span_id:016x}"
+
+        assert len(score_events) == 3
+        scores_by_name = {event["name"]: event for event in score_events}
+        assert set(scores_by_name) == {
+            "item_accuracy",
+            "composite_score",
+            "run_avg",
+        }
+
+        for score_name in ("item_accuracy", "composite_score"):
+            score = scores_by_name[score_name]
+            assert score["environment"] == LANGFUSE_SDK_EXPERIMENT_ENVIRONMENT
+            assert score["traceId"] == item_result.trace_id
+            assert score["observationId"] == task_span_id
+
+        run_score = scores_by_name["run_avg"]
+        assert run_score["environment"] == LANGFUSE_SDK_EXPERIMENT_ENVIRONMENT
+        assert run_score["datasetRunId"] == result.experiment_id
+        assert "traceId" not in run_score
+        assert "observationId" not in run_score
+
+        # Subsequent ordinary scores must continue using the client environment.
+        langfuse_memory_client.create_score(
+            name="prod_metric", value=1.0, trace_id="a" * 32
+        )
+        assert len(score_events) == 4
+        assert score_events[-1]["name"] == "prod_metric"
+        assert score_events[-1]["environment"] == "production"
