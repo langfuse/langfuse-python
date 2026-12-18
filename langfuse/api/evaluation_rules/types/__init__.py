@@ -12,6 +12,7 @@ if typing.TYPE_CHECKING:
     from .evaluation_rule_evaluator_assignment_input import (
         EvaluationRuleEvaluatorAssignmentInput,
     )
+    from .evaluation_rule_target import EvaluationRuleTarget
     from .evaluation_rules_page import EvaluationRulesPage
     from .evaluator_assignment import EvaluatorAssignment
     from .update_evaluation_rule_request import UpdateEvaluationRuleRequest
@@ -20,6 +21,7 @@ _dynamic_imports: typing.Dict[str, str] = {
     "DeletedEvaluationRule": ".deleted_evaluation_rule",
     "EvaluationRule": ".evaluation_rule",
     "EvaluationRuleEvaluatorAssignmentInput": ".evaluation_rule_evaluator_assignment_input",
+    "EvaluationRuleTarget": ".evaluation_rule_target",
     "EvaluationRulesPage": ".evaluation_rules_page",
     "EvaluatorAssignment": ".evaluator_assignment",
     "UpdateEvaluationRuleRequest": ".update_evaluation_rule_request",
@@ -58,6 +60,7 @@ __all__ = [
     "DeletedEvaluationRule",
     "EvaluationRule",
     "EvaluationRuleEvaluatorAssignmentInput",
+    "EvaluationRuleTarget",
     "EvaluationRulesPage",
     "EvaluatorAssignment",
     "UpdateEvaluationRuleRequest",

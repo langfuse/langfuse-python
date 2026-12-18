@@ -264,6 +264,7 @@ class ProjectsClient:
         name: typing.Optional[str] = OMIT,
         note: typing.Optional[str] = OMIT,
         expires_at: typing.Optional[dt.datetime] = OMIT,
+        role: typing.Optional[str] = OMIT,
         public_key: typing.Optional[str] = OMIT,
         secret_key: typing.Optional[str] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
@@ -283,6 +284,9 @@ class ProjectsClient:
 
         expires_at : typing.Optional[dt.datetime]
             Optional expiration timestamp in ISO 8601 format. Must be in the future. Omit or set to null for a key that does not expire.
+
+        role : typing.Optional[str]
+            Optional permission set for the API key, one of ADMIN, MEMBER, VIEWER, APPLICATION, or SCORES_INGEST. Rejected unless role selection is enabled on the deployment. Omit or set to null for the default project API key permissions (LEGACY_PROJECT_API_KEY).
 
         public_key : typing.Optional[str]
             Optional predefined public key. Must start with 'pk-lf-'. If provided, secretKey must also be provided.
@@ -318,6 +322,7 @@ class ProjectsClient:
             name=name,
             note=note,
             expires_at=expires_at,
+            role=role,
             public_key=public_key,
             secret_key=secret_key,
             request_options=request_options,
@@ -659,6 +664,7 @@ class AsyncProjectsClient:
         name: typing.Optional[str] = OMIT,
         note: typing.Optional[str] = OMIT,
         expires_at: typing.Optional[dt.datetime] = OMIT,
+        role: typing.Optional[str] = OMIT,
         public_key: typing.Optional[str] = OMIT,
         secret_key: typing.Optional[str] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
@@ -678,6 +684,9 @@ class AsyncProjectsClient:
 
         expires_at : typing.Optional[dt.datetime]
             Optional expiration timestamp in ISO 8601 format. Must be in the future. Omit or set to null for a key that does not expire.
+
+        role : typing.Optional[str]
+            Optional permission set for the API key, one of ADMIN, MEMBER, VIEWER, APPLICATION, or SCORES_INGEST. Rejected unless role selection is enabled on the deployment. Omit or set to null for the default project API key permissions (LEGACY_PROJECT_API_KEY).
 
         public_key : typing.Optional[str]
             Optional predefined public key. Must start with 'pk-lf-'. If provided, secretKey must also be provided.
@@ -721,6 +730,7 @@ class AsyncProjectsClient:
             name=name,
             note=note,
             expires_at=expires_at,
+            role=role,
             public_key=public_key,
             secret_key=secret_key,
             request_options=request_options,
