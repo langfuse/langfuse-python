@@ -6,6 +6,7 @@ This module implements Langfuse's core observability functionality on top of the
 import asyncio
 import json
 import logging
+import math
 import os
 import re
 import urllib.parse
@@ -352,6 +353,19 @@ class Langfuse:
             raise ValueError(
                 f"Sample rate must be between 0.0 and 1.0, got {sample_rate}"
             )
+
+        # NaN/inf slip past the downstream `schedule_delay_millis < 0` check in
+        # OpenTelemetry's BatchSpanProcessor and then wedge or kill the
+        # background span/score consumer threads (Queue.get(timeout=nan) blocks
+        # forever, timeout=inf raises OverflowError), silently losing data.
+        if flush_interval is not None and (
+            not math.isfinite(flush_interval) or flush_interval < 0
+        ):
+            message = (
+                "flush_interval must be a finite, non-negative number of "
+                f"seconds, got {flush_interval}"
+            )
+            raise ValueError(message)
 
         timeout = timeout or int(os.environ.get(LANGFUSE_TIMEOUT, 5))
 

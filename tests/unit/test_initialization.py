@@ -356,3 +356,16 @@ class TestClientInitialization:
             secret_key="test_sk",
         )
         assert client2._base_url == "http://insecure.com"
+
+
+class TestFlushIntervalValidation:
+    @pytest.mark.parametrize(
+        "flush_interval", [float("nan"), float("inf"), float("-inf"), -1.0]
+    )
+    def test_invalid_flush_interval_raises(self, flush_interval):
+        with pytest.raises(ValueError, match="flush_interval"):
+            Langfuse(
+                public_key=f"test_pk_flush_interval_{flush_interval}",
+                secret_key="test_sk",
+                flush_interval=flush_interval,
+            )
