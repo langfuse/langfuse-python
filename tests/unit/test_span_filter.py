@@ -179,6 +179,19 @@ def test_is_default_export_span_known_scope():
     assert is_default_export_span(_make_span(scope_name="langsmith")) is True
 
 
+def test_is_default_export_span_google_adk_scope_without_genai_attributes():
+    """Export Google ADK spans that have no gen_ai.* attributes."""
+    assert (
+        is_default_export_span(
+            _make_span(
+                scope_name="gcp.vertex.agent",
+                attributes={"gcp.vertex.agent.invocation_id": "inv-1"},
+            )
+        )
+        is True
+    )
+
+
 def test_is_default_export_span_rejects_unknown():
     """Reject unknown scopes without gen_ai attributes in default filter."""
     assert (
