@@ -52,6 +52,7 @@ from langfuse._client.span_filter import (
 )
 from langfuse._client.utils import span_formatter
 from langfuse._task_manager.media_manager import MediaManager
+from langfuse._utils.environment import get_positive_float_env, get_positive_int_env
 from langfuse._version import __version__ as langfuse_version
 from langfuse.logger import langfuse_logger
 from langfuse.types import MaskOtelSpansFunction, SkillsConfig
@@ -172,13 +173,11 @@ class LangfuseSpanProcessor(BatchSpanProcessor):
         self._app_root_lock = threading.Lock()
         self._span_export_expectation_by_id: Dict[str, bool] = {}
 
-        env_flush_at = os.environ.get(LANGFUSE_FLUSH_AT, None)
-        if flush_at is None and env_flush_at is not None:
-            flush_at = int(env_flush_at)
+        if flush_at is None:
+            flush_at = get_positive_int_env(LANGFUSE_FLUSH_AT)
 
-        env_flush_interval = os.environ.get(LANGFUSE_FLUSH_INTERVAL, None)
-        if flush_interval is None and env_flush_interval is not None:
-            flush_interval = float(env_flush_interval)
+        if flush_interval is None:
+            flush_interval = get_positive_float_env(LANGFUSE_FLUSH_INTERVAL)
 
         if span_exporter is None:
             basic_auth_header = "Basic " + base64.b64encode(

@@ -12,6 +12,8 @@ from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
     ExportTraceServiceRequest,
 )
 from opentelemetry.sdk.environment_variables import (
+    OTEL_BSP_MAX_EXPORT_BATCH_SIZE,
+    OTEL_BSP_SCHEDULE_DELAY,
     OTEL_EXPORTER_OTLP_COMPRESSION,
     OTEL_EXPORTER_OTLP_TRACES_COMPRESSION,
 )
@@ -81,6 +83,53 @@ def test_span_processor_uses_env_flush_settings_when_constructor_omits_them(
         assert processor._batch_processor._schedule_delay_millis == 3250
     finally:
         processor.shutdown()
+
+
+@pytest.mark.parametrize(
+    ("raw_flush_at", "raw_flush_interval", "expect_warning"),
+    [
+        ("", "", False),
+        ("   ", "   ", False),
+        ("abc", "abc", True),
+        ("0", "0", True),
+        ("-5", "-1.5", True),
+        ("1.5", "nan", True),
+        ("inf", "inf", True),
+    ],
+)
+def test_span_processor_falls_back_to_defaults_for_invalid_env_flush_settings(
+    monkeypatch, caplog, raw_flush_at, raw_flush_interval, expect_warning
+):
+    monkeypatch.delenv(OTEL_BSP_MAX_EXPORT_BATCH_SIZE, raising=False)
+    monkeypatch.delenv(OTEL_BSP_SCHEDULE_DELAY, raising=False)
+    monkeypatch.setenv(LANGFUSE_FLUSH_AT, raw_flush_at)
+    monkeypatch.setenv(LANGFUSE_FLUSH_INTERVAL, raw_flush_interval)
+
+    with caplog.at_level(logging.WARNING, logger="langfuse"):
+        processor = LangfuseSpanProcessor(
+            public_key="pk-test",
+            secret_key="sk-test",
+            base_url="http://localhost:3000",
+            span_exporter=NoOpSpanExporter(),
+        )
+
+    try:
+        # OpenTelemetry BatchSpanProcessor defaults.
+        assert processor._batch_processor._max_export_batch_size == 512
+        assert processor._batch_processor._schedule_delay_millis == 5000
+    finally:
+        processor.shutdown()
+
+    flush_warnings = [
+        record.getMessage()
+        for record in caplog.records
+        if LANGFUSE_FLUSH_AT in record.getMessage()
+        or LANGFUSE_FLUSH_INTERVAL in record.getMessage()
+    ]
+    if expect_warning:
+        assert len(flush_warnings) == 2
+    else:
+        assert flush_warnings == []
 
 
 def test_span_processor_strips_trailing_slash_from_base_url(monkeypatch):
