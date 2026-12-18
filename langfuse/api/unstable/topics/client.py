@@ -6,17 +6,31 @@ import typing
 from ...core.client_wrapper import AsyncClientWrapper, SyncClientWrapper
 from ...core.request_options import RequestOptions
 from .raw_client import AsyncRawTopicsClient, RawTopicsClient
+from .types.create_topic_map_request import CreateTopicMapRequest
+from .types.delete_topic_map_response import DeleteTopicMapResponse
+from .types.preview_topic_map_response import PreviewTopicMapResponse
+from .types.refresh_topic_map_response import RefreshTopicMapResponse
 from .types.topic_assignment_list import TopicAssignmentList
-from .types.topic_facet import TopicFacet
+from .types.topic_facet_detail import TopicFacetDetail
 from .types.topic_facet_list import TopicFacetList
+from .types.topic_facet_output_config_input import TopicFacetOutputConfigInput
+from .types.topic_facet_output_definition_input import TopicFacetOutputDefinitionInput
+from .types.topic_facet_prompt import TopicFacetPrompt
+from .types.topic_facet_version import TopicFacetVersion
 from .types.topic_list import TopicList
-from .types.topic_map import TopicMap
+from .types.topic_map_detail import TopicMapDetail
+from .types.topic_map_filter import TopicMapFilter
 from .types.topic_map_kind import TopicMapKind
 from .types.topic_map_list import TopicMapList
+from .types.topic_request_id import TopicRequestId
 from .types.topic_results_order_by import TopicResultsOrderBy
 from .types.topic_summary_list import TopicSummaryList
+from .types.topic_window import TopicWindow
 from .types.topic_with_status import TopicWithStatus
 from .types.topics_order_by import TopicsOrderBy
+
+# this is used as the default value for optional parameters
+OMIT = typing.cast(typing.Any, ...)
 
 
 class TopicsClient:
@@ -116,23 +130,33 @@ class TopicsClient:
         return _response.data
 
     def get_map(
-        self, map_id: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> TopicMap:
+        self,
+        map_id: str,
+        *,
+        refresh_request_id: typing.Optional[TopicRequestId] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> TopicMapDetail:
         """
         Unstable: Topics is in public beta. The shape may change without notice.
 
         Get one topic map by id (`live_<id>` for a live map or `snapshot_<id>` for a snapshot).
+        Use its `revision` for edits or deletion. Live maps also report manual refresh availability.
+        Poll snapshot detail for the latest status, including interrupted jobs reported as `failed`.
+        Requires `topics:read` in the selected project.
 
         Parameters
         ----------
         map_id : str
+
+        refresh_request_id : typing.Optional[TopicRequestId]
+            Report attempts for a manual refresh accepted on this map with the same API key within 24 hours. Unknown requests return 404.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
         Returns
         -------
-        TopicMap
+        TopicMapDetail
 
         Examples
         --------
@@ -150,7 +174,373 @@ class TopicsClient:
             map_id="mapId",
         )
         """
-        _response = self._raw_client.get_map(map_id, request_options=request_options)
+        _response = self._raw_client.get_map(
+            map_id,
+            refresh_request_id=refresh_request_id,
+            request_options=request_options,
+        )
+        return _response.data
+
+    def preview_map(
+        self,
+        *,
+        window: TopicWindow,
+        filter: TopicMapFilter,
+        sampling: typing.Optional[float] = OMIT,
+        sample_limit: typing.Optional[int] = OMIT,
+        facets: typing.Optional[typing.Sequence[TopicFacetVersion]] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> PreviewTopicMapResponse:
+        """
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Estimate matching and sampled trace counts without saving a map or calling
+        a model. Set `sampleLimit` to return real sampled trace references. Supply
+        saved facet versions to estimate how many sampled traces already have a
+        reusable summary. Totals and coverage are estimates. A preview does not reserve traces
+        or change which traces a map processes. If the query exceeds resource
+        limits, narrow the time window or add filters and retry.
+        Requires `topics:read`, `traces:read` and a configured Topics project.
+
+        Parameters
+        ----------
+        window : TopicWindow
+            Increasing trace time range of at most 7 days.
+
+        filter : TopicMapFilter
+
+        sampling : typing.Optional[float]
+            Fraction of matching traces to sample deterministically, greater than 0 and at most 1. Defaults to 1.
+
+        sample_limit : typing.Optional[int]
+            Maximum number of example trace references (1–10). Requires trace read access. Omit for counts only.
+
+        facets : typing.Optional[typing.Sequence[TopicFacetVersion]]
+            Saved versions of 1–50 distinct facets to check for reusable summaries.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        PreviewTopicMapResponse
+
+        Examples
+        --------
+        import datetime
+
+        from langfuse import LangfuseAPI
+        from langfuse.evaluation_commons import (
+            EvaluationRuleFilter_Datetime,
+            EvaluationRuleNumberFilterOperator,
+        )
+        from langfuse.unstable.topics import TopicWindow
+
+        client = LangfuseAPI(
+            x_langfuse_sdk_name="YOUR_X_LANGFUSE_SDK_NAME",
+            x_langfuse_sdk_version="YOUR_X_LANGFUSE_SDK_VERSION",
+            x_langfuse_public_key="YOUR_X_LANGFUSE_PUBLIC_KEY",
+            username="YOUR_USERNAME",
+            password="YOUR_PASSWORD",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.unstable.topics.preview_map(
+            window=TopicWindow(
+                from_=datetime.datetime.fromisoformat(
+                    "2024-01-15 09:30:00+00:00",
+                ),
+                to=datetime.datetime.fromisoformat(
+                    "2024-01-15 09:30:00+00:00",
+                ),
+            ),
+            filter=[
+                EvaluationRuleFilter_Datetime(
+                    column="column",
+                    operator=EvaluationRuleNumberFilterOperator.EQUALS,
+                    value=datetime.datetime.fromisoformat(
+                        "2024-01-15 09:30:00+00:00",
+                    ),
+                ),
+                EvaluationRuleFilter_Datetime(
+                    column="column",
+                    operator=EvaluationRuleNumberFilterOperator.EQUALS,
+                    value=datetime.datetime.fromisoformat(
+                        "2024-01-15 09:30:00+00:00",
+                    ),
+                ),
+            ],
+        )
+        """
+        _response = self._raw_client.preview_map(
+            window=window,
+            filter=filter,
+            sampling=sampling,
+            sample_limit=sample_limit,
+            facets=facets,
+            request_options=request_options,
+        )
+        return _response.data
+
+    def create_map(
+        self,
+        *,
+        request: CreateTopicMapRequest,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> TopicMapDetail:
+        """
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Create a live map for future traces without backfilling, or a one-off
+        snapshot over a fixed window. Live maps follow the latest facet versions;
+        snapshots pin saved versions and reuse summaries by default. Processing
+        traces and naming topics may incur model charges. Requires Topics setup.
+        Do not mix live and snapshot fields. Requires `topics:read` and `topics:CUD`.
+        A project-wide pause allows snapshots without resuming automatic intake.
+        A provider block rejects snapshots with 409 `conflict`.
+
+        Parameters
+        ----------
+        request : CreateTopicMapRequest
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        TopicMapDetail
+
+        Examples
+        --------
+        import datetime
+
+        from langfuse import LangfuseAPI
+        from langfuse.evaluation_commons import (
+            EvaluationRuleFilter_Datetime,
+            EvaluationRuleNumberFilterOperator,
+        )
+        from langfuse.unstable.topics import CreateTopicMapRequest_Live
+
+        client = LangfuseAPI(
+            x_langfuse_sdk_name="YOUR_X_LANGFUSE_SDK_NAME",
+            x_langfuse_sdk_version="YOUR_X_LANGFUSE_SDK_VERSION",
+            x_langfuse_public_key="YOUR_X_LANGFUSE_PUBLIC_KEY",
+            username="YOUR_USERNAME",
+            password="YOUR_PASSWORD",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.unstable.topics.create_map(
+            request=CreateTopicMapRequest_Live(
+                request_id="requestId",
+                name="name",
+                filter=[
+                    EvaluationRuleFilter_Datetime(
+                        column="column",
+                        operator=EvaluationRuleNumberFilterOperator.EQUALS,
+                        value=datetime.datetime.fromisoformat(
+                            "2024-01-15 09:30:00+00:00",
+                        ),
+                    ),
+                    EvaluationRuleFilter_Datetime(
+                        column="column",
+                        operator=EvaluationRuleNumberFilterOperator.EQUALS,
+                        value=datetime.datetime.fromisoformat(
+                            "2024-01-15 09:30:00+00:00",
+                        ),
+                    ),
+                ],
+                sampling=1.1,
+                enabled=True,
+                facet_ids=["facetIds", "facetIds"],
+            ),
+        )
+        """
+        _response = self._raw_client.create_map(
+            request=request, request_options=request_options
+        )
+        return _response.data
+
+    def update_map(
+        self,
+        map_id: str,
+        *,
+        if_revision: str,
+        name: typing.Optional[str] = OMIT,
+        filter: typing.Optional[TopicMapFilter] = OMIT,
+        sampling: typing.Optional[float] = OMIT,
+        enabled: typing.Optional[bool] = OMIT,
+        facet_ids: typing.Optional[typing.Sequence[str]] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> TopicMapDetail:
+        """
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Update a live map. Omitted fields stay unchanged; supplied lists replace
+        the entire list. Disabling the map retains its results. A stale
+        `ifRevision` returns 409. Snapshots cannot be edited.
+        Requires `topics:read` and `topics:CUD`.
+
+        Parameters
+        ----------
+        map_id : str
+
+        if_revision : str
+
+        name : typing.Optional[str]
+
+        filter : typing.Optional[TopicMapFilter]
+
+        sampling : typing.Optional[float]
+            Fraction of matching traces to process, greater than 0 and at most 1.
+
+        enabled : typing.Optional[bool]
+
+        facet_ids : typing.Optional[typing.Sequence[str]]
+            Complete replacement list of 1–50 distinct saved facet ids.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        TopicMapDetail
+
+        Examples
+        --------
+        from langfuse import LangfuseAPI
+
+        client = LangfuseAPI(
+            x_langfuse_sdk_name="YOUR_X_LANGFUSE_SDK_NAME",
+            x_langfuse_sdk_version="YOUR_X_LANGFUSE_SDK_VERSION",
+            x_langfuse_public_key="YOUR_X_LANGFUSE_PUBLIC_KEY",
+            username="YOUR_USERNAME",
+            password="YOUR_PASSWORD",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.unstable.topics.update_map(
+            map_id="mapId",
+            if_revision="ifRevision",
+        )
+        """
+        _response = self._raw_client.update_map(
+            map_id,
+            if_revision=if_revision,
+            name=name,
+            filter=filter,
+            sampling=sampling,
+            enabled=enabled,
+            facet_ids=facet_ids,
+            request_options=request_options,
+        )
+        return _response.data
+
+    def refresh_map(
+        self,
+        map_id: str,
+        *,
+        request_id: TopicRequestId,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> RefreshTopicMapResponse:
+        """
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Start a new clustering run for each facet of a live map using existing
+        summaries and embeddings. Naming topics may incur model charges. A 202
+        response means accepted, not published. Poll the map for serving run ids.
+        Returns 409 if busy or 429 during the 15-minute refresh cooldown.
+        Requires `topics:read` and `topics:CUD`. An enabled map may be refreshed
+        while project-wide processing is paused, unless the provider is blocked.
+
+        Parameters
+        ----------
+        map_id : str
+
+        request_id : TopicRequestId
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        RefreshTopicMapResponse
+
+        Examples
+        --------
+        from langfuse import LangfuseAPI
+
+        client = LangfuseAPI(
+            x_langfuse_sdk_name="YOUR_X_LANGFUSE_SDK_NAME",
+            x_langfuse_sdk_version="YOUR_X_LANGFUSE_SDK_VERSION",
+            x_langfuse_public_key="YOUR_X_LANGFUSE_PUBLIC_KEY",
+            username="YOUR_USERNAME",
+            password="YOUR_PASSWORD",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.unstable.topics.refresh_map(
+            map_id="mapId",
+            request_id="requestId",
+        )
+        """
+        _response = self._raw_client.refresh_map(
+            map_id, request_id=request_id, request_options=request_options
+        )
+        return _response.data
+
+    def delete_map(
+        self,
+        map_id: str,
+        *,
+        if_revision: str,
+        confirm: bool,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> DeleteTopicMapResponse:
+        """
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Delete a live map or snapshot and its runs. Shared summaries, source
+        traces and past charges are unaffected. Returns 409 if the map is busy,
+        the snapshot queue state cannot be verified, or `ifRevision` is stale.
+        Requires `topics:read` and `topics:CUD`.
+
+        Parameters
+        ----------
+        map_id : str
+
+        if_revision : str
+
+        confirm : bool
+            Explicitly pass `true` to delete the map. The server rejects `false` or an omitted value.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        DeleteTopicMapResponse
+
+        Examples
+        --------
+        from langfuse import LangfuseAPI
+
+        client = LangfuseAPI(
+            x_langfuse_sdk_name="YOUR_X_LANGFUSE_SDK_NAME",
+            x_langfuse_sdk_version="YOUR_X_LANGFUSE_SDK_VERSION",
+            x_langfuse_public_key="YOUR_X_LANGFUSE_PUBLIC_KEY",
+            username="YOUR_USERNAME",
+            password="YOUR_PASSWORD",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.unstable.topics.delete_map(
+            map_id="mapId",
+            if_revision="ifRevision",
+            confirm=True,
+        )
+        """
+        _response = self._raw_client.delete_map(
+            map_id,
+            if_revision=if_revision,
+            confirm=confirm,
+            request_options=request_options,
+        )
         return _response.data
 
     def list_facets(
@@ -225,11 +615,13 @@ class TopicsClient:
 
     def get_facet(
         self, facet_id: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> TopicFacet:
+    ) -> TopicFacetDetail:
         """
         Unstable: Topics is in public beta. The shape may change without notice.
 
-        Get one Topics facet by id, including inactive facets.
+        Get one Topics facet by id, including inactive facets. Check `liveMapIds`
+        before editing and pass `revision` as `ifRevision` to update it.
+        Requires `topics:read` in the selected project.
 
         Parameters
         ----------
@@ -240,7 +632,7 @@ class TopicsClient:
 
         Returns
         -------
-        TopicFacet
+        TopicFacetDetail
 
         Examples
         --------
@@ -260,6 +652,142 @@ class TopicsClient:
         """
         _response = self._raw_client.get_facet(
             facet_id, request_options=request_options
+        )
+        return _response.data
+
+    def create_facet(
+        self,
+        *,
+        request_id: TopicRequestId,
+        name: str,
+        prompt: TopicFacetPrompt,
+        description: typing.Optional[str] = OMIT,
+        output_definition: typing.Optional[TopicFacetOutputDefinitionInput] = OMIT,
+        output_config: typing.Optional[TopicFacetOutputConfigInput] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> TopicFacetDetail:
+        """
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Save a custom facet without attaching it to a live map or processing traces.
+        To find unattached facets in the list, pass `active=false`.
+        Requires `topics:read` and `topics:CUD` in a configured Topics project.
+
+        Parameters
+        ----------
+        request_id : TopicRequestId
+
+        name : str
+
+        prompt : TopicFacetPrompt
+
+        description : typing.Optional[str]
+            Up to 500 characters. Defaults to an empty string.
+
+        output_definition : typing.Optional[TopicFacetOutputDefinitionInput]
+
+        output_config : typing.Optional[TopicFacetOutputConfigInput]
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        TopicFacetDetail
+
+        Examples
+        --------
+        from langfuse import LangfuseAPI
+
+        client = LangfuseAPI(
+            x_langfuse_sdk_name="YOUR_X_LANGFUSE_SDK_NAME",
+            x_langfuse_sdk_version="YOUR_X_LANGFUSE_SDK_VERSION",
+            x_langfuse_public_key="YOUR_X_LANGFUSE_PUBLIC_KEY",
+            username="YOUR_USERNAME",
+            password="YOUR_PASSWORD",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.unstable.topics.create_facet(
+            request_id="requestId",
+            name="name",
+            prompt="prompt",
+        )
+        """
+        _response = self._raw_client.create_facet(
+            request_id=request_id,
+            name=name,
+            prompt=prompt,
+            description=description,
+            output_definition=output_definition,
+            output_config=output_config,
+            request_options=request_options,
+        )
+        return _response.data
+
+    def update_facet(
+        self,
+        facet_id: str,
+        *,
+        if_revision: str,
+        prompt: typing.Optional[TopicFacetPrompt] = OMIT,
+        output_definition: typing.Optional[TopicFacetOutputDefinitionInput] = OMIT,
+        output_config: typing.Optional[TopicFacetOutputConfigInput] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> TopicFacetDetail:
+        """
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Change a facet's prompt, label definition or output configuration.
+        Prompt and label changes create a new version for future traces on
+        every connected live map, without backfill. Snapshots keep their pinned
+        versions. Clustering and display settings do not create a version.
+        Built-in definitions cannot be edited. A stale `ifRevision` returns 409.
+        Requires `topics:read` and `topics:CUD` in a configured Topics project.
+
+        Parameters
+        ----------
+        facet_id : str
+
+        if_revision : str
+
+        prompt : typing.Optional[TopicFacetPrompt]
+
+        output_definition : typing.Optional[TopicFacetOutputDefinitionInput]
+            Set to an empty object ({}) or null to remove labels. Omit to keep the current definition.
+
+        output_config : typing.Optional[TopicFacetOutputConfigInput]
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        TopicFacetDetail
+
+        Examples
+        --------
+        from langfuse import LangfuseAPI
+
+        client = LangfuseAPI(
+            x_langfuse_sdk_name="YOUR_X_LANGFUSE_SDK_NAME",
+            x_langfuse_sdk_version="YOUR_X_LANGFUSE_SDK_VERSION",
+            x_langfuse_public_key="YOUR_X_LANGFUSE_PUBLIC_KEY",
+            username="YOUR_USERNAME",
+            password="YOUR_PASSWORD",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.unstable.topics.update_facet(
+            facet_id="facetId",
+            if_revision="ifRevision",
+        )
+        """
+        _response = self._raw_client.update_facet(
+            facet_id,
+            if_revision=if_revision,
+            prompt=prompt,
+            output_definition=output_definition,
+            output_config=output_config,
+            request_options=request_options,
         )
         return _response.data
 
@@ -844,23 +1372,33 @@ class AsyncTopicsClient:
         return _response.data
 
     async def get_map(
-        self, map_id: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> TopicMap:
+        self,
+        map_id: str,
+        *,
+        refresh_request_id: typing.Optional[TopicRequestId] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> TopicMapDetail:
         """
         Unstable: Topics is in public beta. The shape may change without notice.
 
         Get one topic map by id (`live_<id>` for a live map or `snapshot_<id>` for a snapshot).
+        Use its `revision` for edits or deletion. Live maps also report manual refresh availability.
+        Poll snapshot detail for the latest status, including interrupted jobs reported as `failed`.
+        Requires `topics:read` in the selected project.
 
         Parameters
         ----------
         map_id : str
+
+        refresh_request_id : typing.Optional[TopicRequestId]
+            Report attempts for a manual refresh accepted on this map with the same API key within 24 hours. Unknown requests return 404.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
         Returns
         -------
-        TopicMap
+        TopicMapDetail
 
         Examples
         --------
@@ -887,7 +1425,409 @@ class AsyncTopicsClient:
         asyncio.run(main())
         """
         _response = await self._raw_client.get_map(
-            map_id, request_options=request_options
+            map_id,
+            refresh_request_id=refresh_request_id,
+            request_options=request_options,
+        )
+        return _response.data
+
+    async def preview_map(
+        self,
+        *,
+        window: TopicWindow,
+        filter: TopicMapFilter,
+        sampling: typing.Optional[float] = OMIT,
+        sample_limit: typing.Optional[int] = OMIT,
+        facets: typing.Optional[typing.Sequence[TopicFacetVersion]] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> PreviewTopicMapResponse:
+        """
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Estimate matching and sampled trace counts without saving a map or calling
+        a model. Set `sampleLimit` to return real sampled trace references. Supply
+        saved facet versions to estimate how many sampled traces already have a
+        reusable summary. Totals and coverage are estimates. A preview does not reserve traces
+        or change which traces a map processes. If the query exceeds resource
+        limits, narrow the time window or add filters and retry.
+        Requires `topics:read`, `traces:read` and a configured Topics project.
+
+        Parameters
+        ----------
+        window : TopicWindow
+            Increasing trace time range of at most 7 days.
+
+        filter : TopicMapFilter
+
+        sampling : typing.Optional[float]
+            Fraction of matching traces to sample deterministically, greater than 0 and at most 1. Defaults to 1.
+
+        sample_limit : typing.Optional[int]
+            Maximum number of example trace references (1–10). Requires trace read access. Omit for counts only.
+
+        facets : typing.Optional[typing.Sequence[TopicFacetVersion]]
+            Saved versions of 1–50 distinct facets to check for reusable summaries.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        PreviewTopicMapResponse
+
+        Examples
+        --------
+        import asyncio
+        import datetime
+
+        from langfuse import AsyncLangfuseAPI
+        from langfuse.evaluation_commons import (
+            EvaluationRuleFilter_Datetime,
+            EvaluationRuleNumberFilterOperator,
+        )
+        from langfuse.unstable.topics import TopicWindow
+
+        client = AsyncLangfuseAPI(
+            x_langfuse_sdk_name="YOUR_X_LANGFUSE_SDK_NAME",
+            x_langfuse_sdk_version="YOUR_X_LANGFUSE_SDK_VERSION",
+            x_langfuse_public_key="YOUR_X_LANGFUSE_PUBLIC_KEY",
+            username="YOUR_USERNAME",
+            password="YOUR_PASSWORD",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.unstable.topics.preview_map(
+                window=TopicWindow(
+                    from_=datetime.datetime.fromisoformat(
+                        "2024-01-15 09:30:00+00:00",
+                    ),
+                    to=datetime.datetime.fromisoformat(
+                        "2024-01-15 09:30:00+00:00",
+                    ),
+                ),
+                filter=[
+                    EvaluationRuleFilter_Datetime(
+                        column="column",
+                        operator=EvaluationRuleNumberFilterOperator.EQUALS,
+                        value=datetime.datetime.fromisoformat(
+                            "2024-01-15 09:30:00+00:00",
+                        ),
+                    ),
+                    EvaluationRuleFilter_Datetime(
+                        column="column",
+                        operator=EvaluationRuleNumberFilterOperator.EQUALS,
+                        value=datetime.datetime.fromisoformat(
+                            "2024-01-15 09:30:00+00:00",
+                        ),
+                    ),
+                ],
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.preview_map(
+            window=window,
+            filter=filter,
+            sampling=sampling,
+            sample_limit=sample_limit,
+            facets=facets,
+            request_options=request_options,
+        )
+        return _response.data
+
+    async def create_map(
+        self,
+        *,
+        request: CreateTopicMapRequest,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> TopicMapDetail:
+        """
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Create a live map for future traces without backfilling, or a one-off
+        snapshot over a fixed window. Live maps follow the latest facet versions;
+        snapshots pin saved versions and reuse summaries by default. Processing
+        traces and naming topics may incur model charges. Requires Topics setup.
+        Do not mix live and snapshot fields. Requires `topics:read` and `topics:CUD`.
+        A project-wide pause allows snapshots without resuming automatic intake.
+        A provider block rejects snapshots with 409 `conflict`.
+
+        Parameters
+        ----------
+        request : CreateTopicMapRequest
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        TopicMapDetail
+
+        Examples
+        --------
+        import asyncio
+        import datetime
+
+        from langfuse import AsyncLangfuseAPI
+        from langfuse.evaluation_commons import (
+            EvaluationRuleFilter_Datetime,
+            EvaluationRuleNumberFilterOperator,
+        )
+        from langfuse.unstable.topics import CreateTopicMapRequest_Live
+
+        client = AsyncLangfuseAPI(
+            x_langfuse_sdk_name="YOUR_X_LANGFUSE_SDK_NAME",
+            x_langfuse_sdk_version="YOUR_X_LANGFUSE_SDK_VERSION",
+            x_langfuse_public_key="YOUR_X_LANGFUSE_PUBLIC_KEY",
+            username="YOUR_USERNAME",
+            password="YOUR_PASSWORD",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.unstable.topics.create_map(
+                request=CreateTopicMapRequest_Live(
+                    request_id="requestId",
+                    name="name",
+                    filter=[
+                        EvaluationRuleFilter_Datetime(
+                            column="column",
+                            operator=EvaluationRuleNumberFilterOperator.EQUALS,
+                            value=datetime.datetime.fromisoformat(
+                                "2024-01-15 09:30:00+00:00",
+                            ),
+                        ),
+                        EvaluationRuleFilter_Datetime(
+                            column="column",
+                            operator=EvaluationRuleNumberFilterOperator.EQUALS,
+                            value=datetime.datetime.fromisoformat(
+                                "2024-01-15 09:30:00+00:00",
+                            ),
+                        ),
+                    ],
+                    sampling=1.1,
+                    enabled=True,
+                    facet_ids=["facetIds", "facetIds"],
+                ),
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.create_map(
+            request=request, request_options=request_options
+        )
+        return _response.data
+
+    async def update_map(
+        self,
+        map_id: str,
+        *,
+        if_revision: str,
+        name: typing.Optional[str] = OMIT,
+        filter: typing.Optional[TopicMapFilter] = OMIT,
+        sampling: typing.Optional[float] = OMIT,
+        enabled: typing.Optional[bool] = OMIT,
+        facet_ids: typing.Optional[typing.Sequence[str]] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> TopicMapDetail:
+        """
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Update a live map. Omitted fields stay unchanged; supplied lists replace
+        the entire list. Disabling the map retains its results. A stale
+        `ifRevision` returns 409. Snapshots cannot be edited.
+        Requires `topics:read` and `topics:CUD`.
+
+        Parameters
+        ----------
+        map_id : str
+
+        if_revision : str
+
+        name : typing.Optional[str]
+
+        filter : typing.Optional[TopicMapFilter]
+
+        sampling : typing.Optional[float]
+            Fraction of matching traces to process, greater than 0 and at most 1.
+
+        enabled : typing.Optional[bool]
+
+        facet_ids : typing.Optional[typing.Sequence[str]]
+            Complete replacement list of 1–50 distinct saved facet ids.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        TopicMapDetail
+
+        Examples
+        --------
+        import asyncio
+
+        from langfuse import AsyncLangfuseAPI
+
+        client = AsyncLangfuseAPI(
+            x_langfuse_sdk_name="YOUR_X_LANGFUSE_SDK_NAME",
+            x_langfuse_sdk_version="YOUR_X_LANGFUSE_SDK_VERSION",
+            x_langfuse_public_key="YOUR_X_LANGFUSE_PUBLIC_KEY",
+            username="YOUR_USERNAME",
+            password="YOUR_PASSWORD",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.unstable.topics.update_map(
+                map_id="mapId",
+                if_revision="ifRevision",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.update_map(
+            map_id,
+            if_revision=if_revision,
+            name=name,
+            filter=filter,
+            sampling=sampling,
+            enabled=enabled,
+            facet_ids=facet_ids,
+            request_options=request_options,
+        )
+        return _response.data
+
+    async def refresh_map(
+        self,
+        map_id: str,
+        *,
+        request_id: TopicRequestId,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> RefreshTopicMapResponse:
+        """
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Start a new clustering run for each facet of a live map using existing
+        summaries and embeddings. Naming topics may incur model charges. A 202
+        response means accepted, not published. Poll the map for serving run ids.
+        Returns 409 if busy or 429 during the 15-minute refresh cooldown.
+        Requires `topics:read` and `topics:CUD`. An enabled map may be refreshed
+        while project-wide processing is paused, unless the provider is blocked.
+
+        Parameters
+        ----------
+        map_id : str
+
+        request_id : TopicRequestId
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        RefreshTopicMapResponse
+
+        Examples
+        --------
+        import asyncio
+
+        from langfuse import AsyncLangfuseAPI
+
+        client = AsyncLangfuseAPI(
+            x_langfuse_sdk_name="YOUR_X_LANGFUSE_SDK_NAME",
+            x_langfuse_sdk_version="YOUR_X_LANGFUSE_SDK_VERSION",
+            x_langfuse_public_key="YOUR_X_LANGFUSE_PUBLIC_KEY",
+            username="YOUR_USERNAME",
+            password="YOUR_PASSWORD",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.unstable.topics.refresh_map(
+                map_id="mapId",
+                request_id="requestId",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.refresh_map(
+            map_id, request_id=request_id, request_options=request_options
+        )
+        return _response.data
+
+    async def delete_map(
+        self,
+        map_id: str,
+        *,
+        if_revision: str,
+        confirm: bool,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> DeleteTopicMapResponse:
+        """
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Delete a live map or snapshot and its runs. Shared summaries, source
+        traces and past charges are unaffected. Returns 409 if the map is busy,
+        the snapshot queue state cannot be verified, or `ifRevision` is stale.
+        Requires `topics:read` and `topics:CUD`.
+
+        Parameters
+        ----------
+        map_id : str
+
+        if_revision : str
+
+        confirm : bool
+            Explicitly pass `true` to delete the map. The server rejects `false` or an omitted value.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        DeleteTopicMapResponse
+
+        Examples
+        --------
+        import asyncio
+
+        from langfuse import AsyncLangfuseAPI
+
+        client = AsyncLangfuseAPI(
+            x_langfuse_sdk_name="YOUR_X_LANGFUSE_SDK_NAME",
+            x_langfuse_sdk_version="YOUR_X_LANGFUSE_SDK_VERSION",
+            x_langfuse_public_key="YOUR_X_LANGFUSE_PUBLIC_KEY",
+            username="YOUR_USERNAME",
+            password="YOUR_PASSWORD",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.unstable.topics.delete_map(
+                map_id="mapId",
+                if_revision="ifRevision",
+                confirm=True,
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.delete_map(
+            map_id,
+            if_revision=if_revision,
+            confirm=confirm,
+            request_options=request_options,
         )
         return _response.data
 
@@ -971,11 +1911,13 @@ class AsyncTopicsClient:
 
     async def get_facet(
         self, facet_id: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> TopicFacet:
+    ) -> TopicFacetDetail:
         """
         Unstable: Topics is in public beta. The shape may change without notice.
 
-        Get one Topics facet by id, including inactive facets.
+        Get one Topics facet by id, including inactive facets. Check `liveMapIds`
+        before editing and pass `revision` as `ifRevision` to update it.
+        Requires `topics:read` in the selected project.
 
         Parameters
         ----------
@@ -986,7 +1928,7 @@ class AsyncTopicsClient:
 
         Returns
         -------
-        TopicFacet
+        TopicFacetDetail
 
         Examples
         --------
@@ -1014,6 +1956,158 @@ class AsyncTopicsClient:
         """
         _response = await self._raw_client.get_facet(
             facet_id, request_options=request_options
+        )
+        return _response.data
+
+    async def create_facet(
+        self,
+        *,
+        request_id: TopicRequestId,
+        name: str,
+        prompt: TopicFacetPrompt,
+        description: typing.Optional[str] = OMIT,
+        output_definition: typing.Optional[TopicFacetOutputDefinitionInput] = OMIT,
+        output_config: typing.Optional[TopicFacetOutputConfigInput] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> TopicFacetDetail:
+        """
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Save a custom facet without attaching it to a live map or processing traces.
+        To find unattached facets in the list, pass `active=false`.
+        Requires `topics:read` and `topics:CUD` in a configured Topics project.
+
+        Parameters
+        ----------
+        request_id : TopicRequestId
+
+        name : str
+
+        prompt : TopicFacetPrompt
+
+        description : typing.Optional[str]
+            Up to 500 characters. Defaults to an empty string.
+
+        output_definition : typing.Optional[TopicFacetOutputDefinitionInput]
+
+        output_config : typing.Optional[TopicFacetOutputConfigInput]
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        TopicFacetDetail
+
+        Examples
+        --------
+        import asyncio
+
+        from langfuse import AsyncLangfuseAPI
+
+        client = AsyncLangfuseAPI(
+            x_langfuse_sdk_name="YOUR_X_LANGFUSE_SDK_NAME",
+            x_langfuse_sdk_version="YOUR_X_LANGFUSE_SDK_VERSION",
+            x_langfuse_public_key="YOUR_X_LANGFUSE_PUBLIC_KEY",
+            username="YOUR_USERNAME",
+            password="YOUR_PASSWORD",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.unstable.topics.create_facet(
+                request_id="requestId",
+                name="name",
+                prompt="prompt",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.create_facet(
+            request_id=request_id,
+            name=name,
+            prompt=prompt,
+            description=description,
+            output_definition=output_definition,
+            output_config=output_config,
+            request_options=request_options,
+        )
+        return _response.data
+
+    async def update_facet(
+        self,
+        facet_id: str,
+        *,
+        if_revision: str,
+        prompt: typing.Optional[TopicFacetPrompt] = OMIT,
+        output_definition: typing.Optional[TopicFacetOutputDefinitionInput] = OMIT,
+        output_config: typing.Optional[TopicFacetOutputConfigInput] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> TopicFacetDetail:
+        """
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Change a facet's prompt, label definition or output configuration.
+        Prompt and label changes create a new version for future traces on
+        every connected live map, without backfill. Snapshots keep their pinned
+        versions. Clustering and display settings do not create a version.
+        Built-in definitions cannot be edited. A stale `ifRevision` returns 409.
+        Requires `topics:read` and `topics:CUD` in a configured Topics project.
+
+        Parameters
+        ----------
+        facet_id : str
+
+        if_revision : str
+
+        prompt : typing.Optional[TopicFacetPrompt]
+
+        output_definition : typing.Optional[TopicFacetOutputDefinitionInput]
+            Set to an empty object ({}) or null to remove labels. Omit to keep the current definition.
+
+        output_config : typing.Optional[TopicFacetOutputConfigInput]
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        TopicFacetDetail
+
+        Examples
+        --------
+        import asyncio
+
+        from langfuse import AsyncLangfuseAPI
+
+        client = AsyncLangfuseAPI(
+            x_langfuse_sdk_name="YOUR_X_LANGFUSE_SDK_NAME",
+            x_langfuse_sdk_version="YOUR_X_LANGFUSE_SDK_VERSION",
+            x_langfuse_public_key="YOUR_X_LANGFUSE_PUBLIC_KEY",
+            username="YOUR_USERNAME",
+            password="YOUR_PASSWORD",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.unstable.topics.update_facet(
+                facet_id="facetId",
+                if_revision="ifRevision",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.update_facet(
+            facet_id,
+            if_revision=if_revision,
+            prompt=prompt,
+            output_definition=output_definition,
+            output_config=output_config,
+            request_options=request_options,
         )
         return _response.data
 
