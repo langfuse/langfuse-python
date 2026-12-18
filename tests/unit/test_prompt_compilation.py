@@ -932,3 +932,179 @@ def test_tool_calls_preservation_in_message_placeholder():
     # Final user message with compiled variable
     assert compiled_messages[4]["role"] == "user"
     assert compiled_messages[4]["content"] == "Help me with weather inquiry"
+
+
+def test_placeholder_message_with_none_content_preserves_tool_calls():
+    """Assistant tool-call messages with content=None should compile without error."""
+    from langfuse.api import Prompt_Chat
+
+    prompt_client = ChatPromptClient(
+        Prompt_Chat(
+            type="chat",
+            name="tool_calls_none_content_test",
+            version=1,
+            config={},
+            tags=[],
+            labels=[],
+            prompt=[
+                {"role": "system", "content": "You are a helpful assistant."},
+                {"type": "placeholder", "name": "message_history"},
+                {"role": "user", "content": "Follow up on {{topic}}"},
+            ],
+        )
+    )
+
+    tool_calls = [
+        {
+            "id": "call_456",
+            "type": "function",
+            "function": {"name": "get_weather", "arguments": '{"city": "Tokyo"}'},
+        }
+    ]
+    history = [
+        {"role": "user", "content": "What is the weather in Tokyo?"},
+        {"role": "assistant", "content": None, "tool_calls": tool_calls},
+        {
+            "role": "tool",
+            "content": "Clear, 22C",
+            "tool_call_id": "call_456",
+            "name": "get_weather",
+        },
+    ]
+
+    compiled = prompt_client.compile(topic="Tokyo weather", message_history=history)
+
+    assert len(compiled) == 5
+    assert compiled[2]["role"] == "assistant"
+    assert compiled[2]["content"] is None
+    assert compiled[2]["tool_calls"] == tool_calls
+    assert compiled[4]["content"] == "Follow up on Tokyo weather"
+
+
+def test_placeholder_message_with_multimodal_list_content():
+    """Multimodal list content should compile text parts without mutating inputs."""
+    from langfuse.api import Prompt_Chat
+
+    prompt_client = ChatPromptClient(
+        Prompt_Chat(
+            type="chat",
+            name="multimodal_placeholder_test",
+            version=1,
+            config={},
+            tags=[],
+            labels=[],
+            prompt=[
+                {"type": "placeholder", "name": "history"},
+            ],
+        )
+    )
+
+    text_part = {"type": "text", "text": "Inspect this image of {{subject}}"}
+    image_part = {
+        "type": "image_url",
+        "image_url": {"url": "https://example.com/cat.png"},
+    }
+    history = [{"role": "user", "content": [text_part, image_part]}]
+
+    compiled = prompt_client.compile(subject="a cat", history=history)
+
+    assert len(compiled) == 1
+    assert compiled[0]["role"] == "user"
+    assert compiled[0]["content"] == [
+        {"type": "text", "text": "Inspect this image of a cat"},
+        image_part,
+    ]
+    # Caller input must not be mutated in place
+    assert text_part["text"] == "Inspect this image of {{subject}}"
+
+
+def test_placeholder_message_missing_content_defaults_to_empty_string():
+    """Placeholder dict omitting content should keep empty string default."""
+    from langfuse.api import Prompt_Chat
+
+    prompt_client = ChatPromptClient(
+        Prompt_Chat(
+            type="chat",
+            name="missing_content_placeholder_test",
+            version=1,
+            config={},
+            tags=[],
+            labels=[],
+            prompt=[{"type": "placeholder", "name": "history"}],
+        )
+    )
+
+    compiled = prompt_client.compile(history=[{"role": "assistant"}])
+
+    assert compiled == [{"role": "assistant", "content": ""}]
+
+
+def test_placeholder_message_with_non_string_content_preserved():
+    """Arbitrary non-string content in a placeholder message is preserved."""
+    from langfuse.api import Prompt_Chat
+
+    prompt_client = ChatPromptClient(
+        Prompt_Chat(
+            type="chat",
+            name="non_string_content_placeholder_test",
+            version=1,
+            config={},
+            tags=[],
+            labels=[],
+            prompt=[{"type": "placeholder", "name": "history"}],
+        )
+    )
+
+    structured_content = {"kind": "custom", "value": 42}
+    compiled = prompt_client.compile(
+        history=[{"role": "user", "content": structured_content}]
+    )
+
+    assert compiled == [{"role": "user", "content": structured_content}]
+
+
+def test_get_langchain_prompt_with_none_and_multimodal_placeholder_content():
+    """get_langchain_prompt should handle None and multimodal list content safely."""
+    from langfuse.api import Prompt_Chat
+
+    prompt_client = ChatPromptClient(
+        Prompt_Chat(
+            type="chat",
+            name="langchain_non_string_content_test",
+            version=1,
+            config={},
+            tags=[],
+            labels=[],
+            prompt=[
+                {"type": "placeholder", "name": "history"},
+            ],
+        )
+    )
+
+    image_part = {
+        "type": "image_url",
+        "image_url": {"url": "https://example.com/dog.png"},
+    }
+    history = [
+        {"role": "assistant", "content": None, "tool_calls": [{"id": "call_1"}]},
+        {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": "Compare {{item}} with {{other}}"},
+                image_part,
+            ],
+        },
+    ]
+
+    lc_messages = prompt_client.get_langchain_prompt(item="dog", history=history)
+
+    assert lc_messages == [
+        ("assistant", None),
+        (
+            "user",
+            [
+                {"type": "text", "text": "Compare dog with {other}"},
+                image_part,
+            ],
+        ),
+    ]
