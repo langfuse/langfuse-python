@@ -10,7 +10,8 @@ import json
 from datetime import datetime
 
 import pytest
-from opentelemetry import baggage, context
+from opentelemetry import baggage, context, propagate
+from opentelemetry.context import Context
 from opentelemetry.instrumentation.threading import ThreadingInstrumentor
 
 from langfuse import propagate_attributes
@@ -378,6 +379,30 @@ class TestPropagateAttributesTiming(TestPropagateAttributesBase):
         span3_data = self.get_span_by_name(memory_exporter, "span-3")
         self.verify_missing_attribute(
             span3_data, LangfuseOtelSpanAttributes.TRACE_USER_ID
+        )
+
+    @pytest.mark.parametrize(
+        "make_context",
+        [Context, lambda: propagate.extract({})],
+        ids=["empty_context", "extract_without_headers"],
+    )
+    def test_explicit_empty_context_does_not_inherit_attributes(
+        self, langfuse_client, memory_exporter, tracer_provider, make_context
+    ):
+        """Verify a span started with an explicit empty context is a clean root."""
+        with langfuse_client.start_as_current_observation(name="parent-span"):
+            with propagate_attributes(user_id="user_123", session_id="session_abc"):
+                tracer_provider.get_tracer("other-library").start_span(
+                    "fresh-root", context=make_context()
+                ).end()
+
+        fresh_root = self.get_span_by_name(memory_exporter, "fresh-root")
+        assert fresh_root["parent_span_id"] is None
+        self.verify_missing_attribute(
+            fresh_root, LangfuseOtelSpanAttributes.TRACE_USER_ID
+        )
+        self.verify_missing_attribute(
+            fresh_root, LangfuseOtelSpanAttributes.TRACE_SESSION_ID
         )
 
 

@@ -236,7 +236,10 @@ class LangfuseSpanProcessor(BatchSpanProcessor):
         )
 
     def on_start(self, span: Span, parent_context: Optional[Context] = None) -> None:
-        context = parent_context or context_api.get_current()
+        # An explicit empty Context() is falsy but still means "start a fresh root"
+        context = (
+            parent_context if parent_context is not None else context_api.get_current()
+        )
         propagated_attributes = _get_propagated_attributes_from_context(context)
 
         # An explicit prompt set at span creation takes precedence over a propagated one
