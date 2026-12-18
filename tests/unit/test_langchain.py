@@ -4,6 +4,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
+from langchain_core.documents import Document
 from langchain_core.messages import (
     AIMessage,
     FunctionMessage,
@@ -13,11 +14,15 @@ from langchain_core.messages import (
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.outputs import ChatGeneration, ChatResult, Generation, LLMResult
 from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.retrievers import BaseRetriever
 from langchain_core.tools import StructuredTool
 from langchain_openai import ChatOpenAI, OpenAI
 from opentelemetry import context as otel_context
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.trace import format_trace_id
 from pydantic import BaseModel, Field
 
+from langfuse import Langfuse
 from langfuse._client.attributes import LangfuseOtelSpanAttributes
 from langfuse.langchain import CallbackHandler
 from langfuse.langchain.utils import _normalize_tool_definition
@@ -974,6 +979,41 @@ def test_root_reset_preserves_other_inflight_resume_keys(
         assert sorted(len(spans) for spans in spans_by_trace_id.values()) == [1, 2]
     finally:
         otel_context.detach(context_token)
+
+
+@pytest.mark.parametrize("kind", ["tool", "retriever"])
+def test_last_trace_id_follows_standalone_runs(memory_exporter, kind):
+    client = Langfuse(
+        public_key=uuid4().hex,
+        secret_key=uuid4().hex,
+        tracer_provider=TracerProvider(),
+        span_exporter=memory_exporter,
+        tracing_enabled=True,
+    )
+    handler = CallbackHandler()
+    config = {"callbacks": [handler]}
+    docs = {StructuredTool.__name__: StructuredTool.__doc__}
+
+    def lookup(name: str) -> str:
+        """Look up a class docstring."""
+        return docs[name]
+
+    class DocstringRetriever(BaseRetriever):
+        def _get_relevant_documents(self, query: str) -> list[Document]:
+            return [Document(page_content=lookup(query))]
+
+    name = StrOutputParser().invoke(StructuredTool.__name__, config=config)
+    first_trace_id = handler.last_trace_id
+    if kind == "tool":
+        StructuredTool.from_function(lookup).invoke({"name": name}, config=config)
+    else:
+        DocstringRetriever().invoke(name, config=config)
+    client.flush()
+
+    first, second = memory_exporter.get_finished_spans()
+    assert first_trace_id == format_trace_id(first.context.trace_id)
+    assert first.context.trace_id != second.context.trace_id
+    assert handler.last_trace_id == format_trace_id(second.context.trace_id)
 
 
 def test_root_tool_and_retriever_runs_seed_resume_keys_and_cleanup(
