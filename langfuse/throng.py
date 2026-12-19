@@ -13,6 +13,7 @@ _RELEASE = "aqua:Mattbusel/throng@0.5.20"
 
 
 async def _execute(root: Path, *args: str, prompt: str | None = None) -> bytes:
+    payload = prompt.encode() if prompt is not None else None
     process = await asyncio.create_subprocess_exec(
         *args,
         cwd=root,
@@ -24,10 +25,8 @@ async def _execute(root: Path, *args: str, prompt: str | None = None) -> bytes:
         stderr=asyncio.subprocess.DEVNULL,
     )
     try:
-        stdout, _ = await process.communicate(
-            prompt.encode() if prompt is not None else None
-        )
-    except (TimeoutError, asyncio.CancelledError, OSError):
+        stdout, _ = await process.communicate(payload)
+    except BaseException:
         # A tool can still hold stdout after the CLI exits. Terminate the
         # dedicated group even if the direct child already has a return code.
         try:

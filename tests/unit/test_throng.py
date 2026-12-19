@@ -98,16 +98,17 @@ def test_failure_does_not_expose_output(monkeypatch, tmp_path, data, status):
     assert "private" not in str(exc.value)
 
 
-def test_cancellation_reaps_process(monkeypatch, tmp_path):
+@pytest.mark.parametrize("failure", [asyncio.CancelledError, BufferError])
+def test_communication_failure_reaps_process(monkeypatch, tmp_path, failure):
     agent = process(b"", None)
     kill_group = Mock()
     monkeypatch.setattr(os, "killpg", kill_group)
     agent.pid = 123
-    agent.communicate.side_effect = asyncio.CancelledError()
+    agent.communicate.side_effect = failure()
     monkeypatch.setattr(
         asyncio, "create_subprocess_exec", AsyncMock(return_value=agent)
     )
-    with pytest.raises(asyncio.CancelledError):
+    with pytest.raises(failure):
         asyncio.run(_run_task(create_throng_task(tmp_path), {"input": "Review"}))
     kill_group.assert_called_once_with(123, signal.SIGKILL)
     agent.wait.assert_awaited_once()
