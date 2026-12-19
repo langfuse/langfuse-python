@@ -1,3 +1,4 @@
+import json
 import random
 import time
 from unittest.mock import Mock, patch
@@ -781,6 +782,31 @@ def _prompt_json(name: str) -> dict:
         "config": {},
         "tags": [],
     }
+
+
+@pytest.mark.parametrize(
+    ("prompt_type", "prompt"),
+    [("text", "hello"), ("chat", [{"role": "user", "content": "hello"}])],
+)
+@pytest.mark.parametrize(
+    ("config", "expected"),
+    [(False, False), (0, 0), ("", ""), ([], []), (None, {}), ({"k": 0}, {"k": 0})],
+)
+def test_create_prompt_sends_config(langfuse, prompt_type, prompt, config, expected):
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        assert payload["config"] == expected
+        assert type(payload["config"]) is type(expected)
+        response = _prompt_json("example")
+        response.update(type=prompt_type, prompt=prompt, config=payload["config"])
+        return httpx.Response(200, json=response)
+
+    langfuse.api = _api_over_transport(handler)
+    created = langfuse.create_prompt(
+        name="example", type=prompt_type, prompt=prompt, config=config
+    )
+    assert created.config == expected
+    assert type(created.config) is type(expected)
 
 
 def test_get_prompt_does_not_multiply_retries_on_rate_limit(langfuse, sleeps):
