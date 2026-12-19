@@ -1,5 +1,7 @@
 import asyncio
 import json
+import os
+import signal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -15,6 +17,11 @@ def process(output, status=0):
         communicate=AsyncMock(return_value=(output, None)),
         wait=AsyncMock(),
     )
+
+
+pytestmark = pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX process groups"
+)
 
 
 @pytest.mark.parametrize("install", [False, True])
@@ -56,6 +63,7 @@ def test_run_task(monkeypatch, tmp_path, install):
             "aqua:Mattbusel/throng@0.5.20",
             "throng",
         )
+    assert launch.await_args.kwargs["start_new_session"] is True
     assert launch.await_args.args == (
         path,
         "--repo",
@@ -92,13 +100,16 @@ def test_failure_does_not_expose_output(monkeypatch, tmp_path, data, status):
 
 def test_cancellation_reaps_process(monkeypatch, tmp_path):
     agent = process(b"", None)
+    kill_group = Mock()
+    monkeypatch.setattr(os, "killpg", kill_group)
+    agent.pid = 123
     agent.communicate.side_effect = asyncio.CancelledError()
     monkeypatch.setattr(
         asyncio, "create_subprocess_exec", AsyncMock(return_value=agent)
     )
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(_run_task(create_throng_task(tmp_path), {"input": "Review"}))
-    agent.kill.assert_called_once()
+    kill_group.assert_called_once_with(123, signal.SIGKILL)
     agent.wait.assert_awaited_once()
 
 

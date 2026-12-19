@@ -2,6 +2,8 @@
 
 import asyncio
 import json
+import os
+import signal
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +16,7 @@ async def _execute(root: Path, *args: str, prompt: str | None = None) -> bytes:
     process = await asyncio.create_subprocess_exec(
         *args,
         cwd=root,
+        start_new_session=True,
         stdin=asyncio.subprocess.PIPE
         if prompt is not None
         else asyncio.subprocess.DEVNULL,
@@ -24,13 +27,15 @@ async def _execute(root: Path, *args: str, prompt: str | None = None) -> bytes:
         stdout, _ = await process.communicate(
             prompt.encode() if prompt is not None else None
         )
-    finally:
-        if process.returncode is None:
-            try:
-                process.kill()
-            except ProcessLookupError:
-                pass
-            await process.wait()
+    except (TimeoutError, asyncio.CancelledError, OSError):
+        # A tool can still hold stdout after the CLI exits. Terminate the
+        # dedicated group even if the direct child already has a return code.
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        await process.wait()
+        raise
     if process.returncode:
         raise RuntimeError(
             "Throng task failed. Check the CLI installation and model configuration."
@@ -54,12 +59,15 @@ def create_throng_task(
             max_concurrency=1,
         )
 
+    Requires a POSIX environment for process group cleanup.
     Use a trusted isolated checkout. Throng plan mode can use tools, retain
     sessions and send context to the configured model provider, which may bill
     for requests. Langfuse records experiment inputs and outputs. By default
     install Throng on PATH first. Setting install=True lets mise install the
     pinned GitHub release at task execution. Timeout covers setup and inference.
     """
+    if os.name != "posix":
+        raise NotImplementedError("Throng tasks require POSIX process groups")
     root = Path(repository).resolve(strict=True)
     if not root.is_dir() or timeout <= 0:
         raise ValueError("Expected a repository directory and positive timeout")
