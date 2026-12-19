@@ -7,6 +7,8 @@ import sys
 import threading
 import time
 from datetime import datetime, timezone
+from decimal import Decimal
+from fractions import Fraction
 from queue import Queue
 from typing import Any, Callable, Dict, List, Sequence
 
@@ -807,6 +809,61 @@ def test_create_score_payload_matches_request_model_serialization(client_factory
     # Compare JSON text, because 1 == 1.0 == True as Python values.
     sent = [json.dumps(score) for body in recorder.bodies for score in body]
     assert sent == expected
+
+
+def test_create_score_coerces_non_string_numeric_values(client_factory, caplog):
+    recorder = Recorder(_responder(ACCEPTED))
+    client = client_factory(recorder, environment="staging")
+
+    class FloatLike:
+        def __float__(self) -> float:
+            return 1.0
+
+    class IndexLike:
+        def __index__(self) -> int:
+            return 3
+
+    class StrSubclass(str):
+        pass
+
+    trace_id = "a" * 32
+    valid_cases: List[tuple[Any, Any]] = [
+        (True, 1.0),
+        (False, 0.0),
+        (2, 2.0),
+        (0.5, 0.5),
+        (Decimal("0.75"), 0.75),
+        (Fraction(1, 2), 0.5),
+        (FloatLike(), 1.0),
+        (IndexLike(), 3.0),
+        (StrSubclass("good"), "good"),
+        ("categorical", "categorical"),
+        (b"good", "good"),
+        (b"0.75", "0.75"),
+        (b"\xff", "<not serializable bytes>"),
+    ]
+    for i, (value, _) in enumerate(valid_cases):
+        client.create_score(
+            score_id=f"num-{i}", name="metric", value=value, trace_id=trace_id
+        )
+
+    with caplog.at_level(logging.ERROR):
+        client.create_score(
+            score_id="bad-none", name="metric", value=None, trace_id=trace_id
+        )  # type: ignore[arg-type]
+        client.create_score(
+            score_id="bad-obj", name="metric", value=object(), trace_id=trace_id
+        )  # type: ignore[arg-type]
+
+    client.flush()
+
+    sent = [score for body in recorder.bodies for score in body]
+    assert [s["id"] for s in sent] == [f"num-{i}" for i in range(len(valid_cases))]
+    # Compare JSON text so 1.0, 1, and True remain distinct.
+    assert [json.dumps(s["value"]) for s in sent] == [
+        json.dumps(expected) for _, expected in valid_cases
+    ]
+    assert "Error creating score" in caplog.text
 
 
 @pytest.fixture

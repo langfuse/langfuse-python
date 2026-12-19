@@ -2126,8 +2126,10 @@ class Langfuse:
             timestamp = timestamp.replace(tzinfo=timezone.utc)
 
         try:
-            # The model turned bools and ints into floats (True -> 1.0); keep that.
-            if isinstance(value, (bool, int)):
+            # Match pre-#2006 CreateScoreRequest coercion: any non-str/non-bytes value
+            # (bool, int, Decimal, Fraction, numpy scalars) is coerced to float.
+            # Bytes stay untouched so EventSerializer decodes UTF-8 bytes to str.
+            if type(value) is not float and not isinstance(value, (str, bytes)):
                 value = float(value)
 
             score = {
