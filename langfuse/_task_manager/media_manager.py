@@ -8,9 +8,13 @@ from typing_extensions import ParamSpec
 
 from langfuse._client.environment_variables import LANGFUSE_MEDIA_UPLOAD_ENABLED
 from langfuse._utils import _get_timestamp
-from langfuse._utils.retry import call_with_retries, is_retryable_status
+from langfuse._utils.retry import (
+    call_with_retries,
+    is_retryable_api_call_error,
+    is_retryable_status,
+)
 from langfuse.api import LangfuseAPI, MediaContentType
-from langfuse.api.core import ApiError, RequestOptions
+from langfuse.api.core import RequestOptions
 from langfuse.logger import langfuse_logger as logger
 from langfuse.media import LangfuseMedia
 
@@ -519,13 +523,11 @@ class MediaManager:
         self, func: Callable[P, T], *args: P.args, **kwargs: P.kwargs
     ) -> T:
         def _should_retry(e: Exception) -> bool:
-            if isinstance(e, ApiError):
-                return e.status_code is not None and is_retryable_status(e.status_code)
             if isinstance(e, httpx.HTTPStatusError):
                 return e.response is not None and is_retryable_status(
                     e.response.status_code
                 )
-            return True
+            return is_retryable_api_call_error(e)
 
         # API client calls pass max_retries=0, so this is the only retry layer.
         return call_with_retries(
