@@ -1,13 +1,18 @@
 import asyncio
+import base64
+import json
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import httpx
 import pytest
+from openai.types.chat import ChatCompletion
 from openai.types.responses import ParsedResponseOutputMessage, ParsedResponseOutputText
 from pydantic import BaseModel
 
 import langfuse.openai as lf_openai_module
 from langfuse._client.attributes import LangfuseOtelSpanAttributes
+from langfuse.media import LangfuseMedia
 from langfuse.openai import openai as lf_openai
 
 
@@ -251,6 +256,64 @@ def _make_single_chunk_stream():
     )
 
 
+def test_chat_completion_audio_preserves_provider_response(
+    langfuse_memory_client, get_span, json_attr
+):
+    encoded_audio = base64.b64encode(b"audio bytes").decode()
+    response = ChatCompletion.model_validate(
+        {
+            "id": "audio-response",
+            "object": "chat.completion",
+            "created": 0,
+            "model": "test-audio",
+            "choices": [
+                {
+                    "index": 0,
+                    "finish_reason": "stop",
+                    "message": {
+                        "role": "assistant",
+                        "audio": {
+                            "id": "audio-test",
+                            "data": encoded_audio,
+                            "expires_at": 1,
+                            "transcript": "hello",
+                        },
+                    },
+                }
+            ],
+        }
+    )
+    original = response.model_dump_json()
+    openai_client = lf_openai.OpenAI(api_key="test")
+    with (
+        patch.object(openai_client.chat.completions, "_post", return_value=response),
+        patch.object(
+            langfuse_memory_client._resources._media_manager,
+            "_process_upload_media_job",
+        ),
+    ):
+        result = openai_client.chat.completions.create(
+            name="unit-openai-audio",
+            model="test-audio",
+            messages=[{"role": "user", "content": "Say hello"}],
+            modalities=["text", "audio"],
+            audio={"voice": "alloy", "format": "wav"},
+        )
+        langfuse_memory_client.flush()
+
+    assert result is response
+    assert result.model_dump_json() == original
+    assert base64.b64decode(result.choices[0].message.audio.data) == b"audio bytes"
+    output = json_attr(
+        get_span("unit-openai-audio"), LangfuseOtelSpanAttributes.OBSERVATION_OUTPUT
+    )
+    assert output["audio"]["transcript"] == "hello"
+    assert (
+        LangfuseMedia.parse_reference_string(output["audio"]["data"])["content_type"]
+        == "audio/wav"
+    )
+
+
 def test_chat_completion_exports_generation_span(
     langfuse_memory_client, get_span, json_attr
 ):
@@ -309,6 +372,43 @@ def test_chat_completion_exports_generation_span(
         "completion_tokens": 1,
         "total_tokens": 4,
     }
+
+
+def test_chat_completion_does_not_consume_messages_iterator(
+    langfuse_memory_client, get_span, json_attr
+):
+    openai_client = lf_openai.OpenAI(api_key="test")
+    response = ChatCompletion.model_validate(
+        {
+            "id": "chatcmpl-1",
+            "object": "chat.completion",
+            "created": 1,
+            "model": "gpt-4o-mini",
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {"role": "assistant", "content": "hi"},
+                    "finish_reason": "stop",
+                }
+            ],
+        }
+    )
+    messages = [{"role": "user", "content": "hello"}]
+
+    with patch.object(
+        openai_client.chat.completions, "_post", return_value=response
+    ) as post:
+        openai_client.chat.completions.create(
+            name="unit-openai-iterator",
+            model="gpt-4o-mini",
+            messages=(message for message in messages),
+        )
+
+    assert post.call_args.kwargs["body"]["messages"] == messages
+
+    langfuse_memory_client.flush()
+    span = get_span("unit-openai-iterator")
+    assert json_attr(span, LangfuseOtelSpanAttributes.OBSERVATION_INPUT) == messages
 
 
 def test_chat_completion_with_none_choices_does_not_crash(
@@ -1470,3 +1570,44 @@ def test_with_raw_response_streaming_passes_through_untraced(
         span.name != "OpenAI-generation"
         for span in memory_exporter.get_finished_spans()
     )
+
+
+def test_responses_create_does_not_consume_input_iterator(
+    langfuse_memory_client, get_span, json_attr
+):
+    sent = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content)["input"])
+        return httpx.Response(
+            200,
+            json={
+                "id": "resp_1",
+                "object": "response",
+                "created_at": 1,
+                "model": "gpt-4o-mini",
+                "status": "completed",
+                "output": [],
+                "parallel_tool_calls": False,
+                "tool_choice": "auto",
+                "tools": [],
+            },
+        )
+
+    openai_client = lf_openai.OpenAI(
+        api_key="test",
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    messages = [{"role": "user", "content": "hello"}]
+
+    openai_client.responses.create(
+        name="unit-responses-iterator",
+        model="gpt-4o-mini",
+        input=(message for message in messages),
+    )
+
+    assert sent == [messages]
+
+    langfuse_memory_client.flush()
+    span = get_span("unit-responses-iterator")
+    assert json_attr(span, LangfuseOtelSpanAttributes.OBSERVATION_INPUT) == messages

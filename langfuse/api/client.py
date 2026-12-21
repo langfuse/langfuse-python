@@ -33,6 +33,10 @@ if typing.TYPE_CHECKING:
     from .models.client import AsyncModelsClient, ModelsClient
     from .observations.client import AsyncObservationsClient, ObservationsClient
     from .opentelemetry.client import AsyncOpentelemetryClient, OpentelemetryClient
+    from .organization_models.client import (
+        AsyncOrganizationModelsClient,
+        OrganizationModelsClient,
+    )
     from .organizations.client import AsyncOrganizationsClient, OrganizationsClient
     from .projects.client import AsyncProjectsClient, ProjectsClient
     from .prompt_version.client import AsyncPromptVersionClient, PromptVersionClient
@@ -40,6 +44,7 @@ if typing.TYPE_CHECKING:
     from .scim.client import AsyncScimClient, ScimClient
     from .score_configs.client import AsyncScoreConfigsClient, ScoreConfigsClient
     from .scores.client import AsyncScoresClient, ScoresClient
+    from .skills.client import AsyncSkillsClient, SkillsClient
     from .trace.client import AsyncTraceClient, TraceClient
     from .unstable.client import AsyncUnstableClient, UnstableClient
 
@@ -140,6 +145,7 @@ class LangfuseAPI:
         self._models: typing.Optional[ModelsClient] = None
         self._observations: typing.Optional[ObservationsClient] = None
         self._opentelemetry: typing.Optional[OpentelemetryClient] = None
+        self._organization_models: typing.Optional[OrganizationModelsClient] = None
         self._organizations: typing.Optional[OrganizationsClient] = None
         self._projects: typing.Optional[ProjectsClient] = None
         self._prompt_version: typing.Optional[PromptVersionClient] = None
@@ -147,6 +153,7 @@ class LangfuseAPI:
         self._scim: typing.Optional[ScimClient] = None
         self._score_configs: typing.Optional[ScoreConfigsClient] = None
         self._scores: typing.Optional[ScoresClient] = None
+        self._skills: typing.Optional[SkillsClient] = None
         self._trace: typing.Optional[TraceClient] = None
         self._unstable: typing.Optional[UnstableClient] = None
 
@@ -291,6 +298,16 @@ class LangfuseAPI:
         return self._opentelemetry
 
     @property
+    def organization_models(self):
+        if self._organization_models is None:
+            from .organization_models.client import OrganizationModelsClient  # noqa: E402
+
+            self._organization_models = OrganizationModelsClient(
+                client_wrapper=self._client_wrapper
+            )
+        return self._organization_models
+
+    @property
     def organizations(self):
         if self._organizations is None:
             from .organizations.client import OrganizationsClient  # noqa: E402
@@ -351,6 +368,14 @@ class LangfuseAPI:
 
             self._scores = ScoresClient(client_wrapper=self._client_wrapper)
         return self._scores
+
+    @property
+    def skills(self):
+        if self._skills is None:
+            from .skills.client import SkillsClient  # noqa: E402
+
+            self._skills = SkillsClient(client_wrapper=self._client_wrapper)
+        return self._skills
 
     @property
     def trace(self):
@@ -465,6 +490,7 @@ class AsyncLangfuseAPI:
         self._models: typing.Optional[AsyncModelsClient] = None
         self._observations: typing.Optional[AsyncObservationsClient] = None
         self._opentelemetry: typing.Optional[AsyncOpentelemetryClient] = None
+        self._organization_models: typing.Optional[AsyncOrganizationModelsClient] = None
         self._organizations: typing.Optional[AsyncOrganizationsClient] = None
         self._projects: typing.Optional[AsyncProjectsClient] = None
         self._prompt_version: typing.Optional[AsyncPromptVersionClient] = None
@@ -472,6 +498,7 @@ class AsyncLangfuseAPI:
         self._scim: typing.Optional[AsyncScimClient] = None
         self._score_configs: typing.Optional[AsyncScoreConfigsClient] = None
         self._scores: typing.Optional[AsyncScoresClient] = None
+        self._skills: typing.Optional[AsyncSkillsClient] = None
         self._trace: typing.Optional[AsyncTraceClient] = None
         self._unstable: typing.Optional[AsyncUnstableClient] = None
 
@@ -624,6 +651,16 @@ class AsyncLangfuseAPI:
         return self._opentelemetry
 
     @property
+    def organization_models(self):
+        if self._organization_models is None:
+            from .organization_models.client import AsyncOrganizationModelsClient  # noqa: E402
+
+            self._organization_models = AsyncOrganizationModelsClient(
+                client_wrapper=self._client_wrapper
+            )
+        return self._organization_models
+
+    @property
     def organizations(self):
         if self._organizations is None:
             from .organizations.client import AsyncOrganizationsClient  # noqa: E402
@@ -684,6 +721,14 @@ class AsyncLangfuseAPI:
 
             self._scores = AsyncScoresClient(client_wrapper=self._client_wrapper)
         return self._scores
+
+    @property
+    def skills(self):
+        if self._skills is None:
+            from .skills.client import AsyncSkillsClient  # noqa: E402
+
+            self._skills = AsyncSkillsClient(client_wrapper=self._client_wrapper)
+        return self._skills
 
     @property
     def trace(self):
