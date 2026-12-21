@@ -498,7 +498,7 @@ def _extract_propagated_prompt(
         )
         return None
 
-    if isinstance(version, str) and version.isdigit():
+    if isinstance(version, str) and version.isascii() and version.isdigit():
         version = int(version)
 
     if not isinstance(version, int) or isinstance(version, bool):
@@ -539,6 +539,7 @@ def _get_propagated_attributes_from_context(
                 if (
                     span_key == LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_VERSION
                     and isinstance(baggage_value, str)
+                    and baggage_value.isascii()
                     and baggage_value.isdigit()
                 ):
                     propagated_attributes[span_key] = int(baggage_value)
