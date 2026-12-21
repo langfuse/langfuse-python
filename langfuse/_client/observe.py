@@ -671,6 +671,11 @@ class _ContextPreservedSyncGeneratorWrapper:
             self._finalize()
             raise  # Re-raise StopIteration
 
+        except GeneratorExit:
+            # Closing an enclosing generator is a normal exit here, as in close().
+            self._finalize()
+            raise
+
         except BaseException as e:
             self._finalize_with_error(e)
             raise
@@ -791,8 +796,9 @@ class _ContextPreservedAsyncGeneratorWrapper:
     ) -> Tuple[Any, Optional[BaseException]]:
         try:
             return await method(*args), None
-        except (KeyboardInterrupt, SystemExit) as error:
-            # Tasks otherwise re-raise these before their awaiter can handle them.
+        except (GeneratorExit, KeyboardInterrupt, SystemExit) as error:
+            # Tasks otherwise re-raise KeyboardInterrupt and SystemExit before their
+            # awaiter can handle them, and close the awaiter on GeneratorExit.
             return None, error
 
     async def _advance(
@@ -828,8 +834,15 @@ class _ContextPreservedAsyncGeneratorWrapper:
             if self._generator_never_resumed():
                 # Defer span end so aclose() can run the generator's cleanup first.
                 self._pending_error = e
+                if method == self.generator.athrow:
+                    # Exit protocols skip aclose() when athrow() fails, so close here.
+                    await self.aclose()
                 raise
             self._finalize_with_error(e)
+            raise
+        except GeneratorExit:
+            # Closing an enclosing generator is a normal exit here, as in aclose().
+            self._finalize()
             raise
         except BaseException as e:
             self._finalize_with_error(e)

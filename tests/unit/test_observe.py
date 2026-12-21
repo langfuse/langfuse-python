@@ -172,6 +172,105 @@ async def test_observed_async_context_manager_preserves_exception_handling(
         await manager.gen.aclose()
 
 
+def test_closing_enclosing_generator_ends_observed_context_manager_normally(
+    native_memory_client: Langfuse,
+    memory_exporter: InMemorySpanExporter,
+) -> None:
+    opened_file: BinaryIO | None = None
+
+    @contextmanager
+    @observe(capture_output=False)
+    def resource() -> Generator[BinaryIO, None, None]:
+        with TemporaryFile() as handle:
+            yield handle
+
+    def outer() -> Generator[int, None, None]:
+        nonlocal opened_file
+        with resource() as handle:
+            opened_file = handle
+            yield 1
+
+    generator = outer()
+    assert next(generator) == 1
+    generator.close()
+
+    assert opened_file is not None
+    assert opened_file.closed
+    native_memory_client.flush()
+    spans = memory_exporter.get_finished_spans()
+    assert len(spans) == 1
+    assert spans[0].status.status_code == StatusCode.UNSET
+
+
+@pytest.mark.asyncio
+async def test_closing_enclosing_async_generator_ends_observed_context_manager_normally(
+    native_memory_client: Langfuse,
+    memory_exporter: InMemorySpanExporter,
+) -> None:
+    opened_file: BinaryIO | None = None
+
+    @asynccontextmanager
+    @observe(capture_output=False)
+    async def resource() -> AsyncGenerator[BinaryIO, None]:
+        with TemporaryFile() as handle:
+            yield handle
+
+    async def outer() -> AsyncGenerator[int, None]:
+        nonlocal opened_file
+        async with resource() as handle:
+            opened_file = handle
+            yield 1
+
+    generator = outer()
+    assert await generator.__anext__() == 1
+    await generator.aclose()
+
+    assert opened_file is not None
+    assert opened_file.closed
+    native_memory_client.flush()
+    spans = memory_exporter.get_finished_spans()
+    assert len(spans) == 1
+    assert spans[0].status.status_code == StatusCode.UNSET
+
+
+@pytest.mark.asyncio
+async def test_observed_async_context_manager_closes_when_cancelled_before_athrow(
+    native_memory_client: Langfuse,
+    memory_exporter: InMemorySpanExporter,
+) -> None:
+    opened_file: BinaryIO | None = None
+
+    @asynccontextmanager
+    @observe(capture_output=False)
+    async def resource() -> AsyncGenerator[BinaryIO, None]:
+        with TemporaryFile() as handle:
+            yield handle
+
+    manager = resource()
+
+    async def use_resource() -> None:
+        nonlocal opened_file
+        async with manager as handle:
+            opened_file = handle
+            # Cancel lands before the athrow() task's first step.
+            asyncio.get_running_loop().call_soon(consumer.cancel)
+            raise ValueError("application failed")
+
+    consumer = asyncio.create_task(use_resource())
+    try:
+        with pytest.raises(asyncio.CancelledError):
+            await consumer
+
+        assert opened_file is not None
+        assert opened_file.closed
+        native_memory_client.flush()
+        spans = memory_exporter.get_finished_spans()
+        assert len(spans) == 1
+        assert spans[0].status.status_code == StatusCode.ERROR
+    finally:
+        await manager.gen.aclose()
+
+
 def test_observed_generator_send_and_throw_preserve_context_and_output(
     langfuse_memory_client: Langfuse,
     memory_exporter: InMemorySpanExporter,
