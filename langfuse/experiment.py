@@ -1024,11 +1024,23 @@ def _normalize_evaluator_result(result: Any) -> List[Evaluation]:
     """Normalize documented evaluator return shapes to Evaluation objects."""
     candidates = result if isinstance(result, list) else [result]
 
-    return [
-        Evaluation(**candidate) if isinstance(candidate, dict) else candidate
-        for candidate in candidates
-        if isinstance(candidate, (dict, Evaluation))
-    ]
+    evaluations: List[Evaluation] = []
+    for candidate in candidates:
+        if candidate is None:
+            continue
+        if isinstance(candidate, Evaluation):
+            evaluations.append(candidate)
+        elif isinstance(candidate, dict):
+            evaluations.append(Evaluation(**candidate))
+        else:
+            # Dropping it silently would leave the item without a score and
+            # average the experiment over fewer items with no sign of it.
+            raise TypeError(
+                f"Evaluator returned {type(candidate).__name__}; expected an "
+                "Evaluation, a dict of Evaluation fields, or a list of them"
+            )
+
+    return evaluations
 
 
 async def _run_evaluator(

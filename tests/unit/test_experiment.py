@@ -495,6 +495,52 @@ class TestExperimentObservationTree:
         }
         create_score.assert_called_once()
 
+    @pytest.mark.parametrize("returned", [0.9, ("accuracy", 0.9), "0.9"])
+    def test_evaluator_returning_unsupported_type_is_counted_as_failed(
+        self,
+        langfuse_memory_client,
+        get_span,
+        json_attr,
+        monkeypatch,
+        returned,
+    ):
+        create_score = MagicMock()
+        monkeypatch.setattr(langfuse_memory_client, "create_score", create_score)
+
+        def task(*, item):
+            return item["input"]
+
+        def bare_value_evaluator(**kwargs):
+            return returned
+
+        def passing_evaluator(**kwargs):
+            return Evaluation(name="passing", value=1.0)
+
+        langfuse_memory_client.run_experiment(
+            name="evaluator-bare-value",
+            data=[{"input": "question"}],
+            task=task,
+            evaluators=[bare_value_evaluator, passing_evaluator],
+            max_concurrency=1,
+        )
+
+        bare_span = get_span("bare_value_evaluator")
+        evaluation_span = get_span("experiment-item-evaluation")
+
+        assert (
+            bare_span.attributes[LangfuseOtelSpanAttributes.OBSERVATION_LEVEL]
+            == "ERROR"
+        )
+        assert json_attr(
+            evaluation_span, LangfuseOtelSpanAttributes.OBSERVATION_OUTPUT
+        ) == {
+            "evaluator_count": 2,
+            "evaluation_count": 1,
+            "failed_evaluator_count": 1,
+            "skipped_evaluator_count": 0,
+        }
+        create_score.assert_called_once()
+
     def test_configured_composite_evaluator_is_counted_when_skipped(
         self,
         langfuse_memory_client,
@@ -965,3 +1011,45 @@ class TestExperimentEventLoop:
         await beat
 
         assert max(gaps) < 0.25
+
+
+class TestNormalizeEvaluatorResult:
+    def test_documented_shapes_are_kept(self):
+        from langfuse.experiment import _normalize_evaluator_result
+
+        evaluation = Evaluation(name="a", value=1.0)
+        assert _normalize_evaluator_result(evaluation) == [evaluation]
+        result = _normalize_evaluator_result([evaluation, {"name": "b", "value": 0.5}])
+        assert [(e.name, e.value) for e in result] == [("a", 1.0), ("b", 0.5)]
+
+    def test_none_means_no_evaluation(self):
+        from langfuse.experiment import _normalize_evaluator_result
+
+        assert _normalize_evaluator_result(None) == []
+        assert _normalize_evaluator_result([None]) == []
+
+    @pytest.mark.parametrize("returned", [0.9, 1, True, "0.9", ("accuracy", 0.9)])
+    def test_unsupported_value_raises(self, returned):
+        from langfuse.experiment import _normalize_evaluator_result
+
+        with pytest.raises(TypeError, match="Evaluator returned"):
+            _normalize_evaluator_result(returned)
+
+    def test_unsupported_item_in_list_raises(self):
+        from langfuse.experiment import _normalize_evaluator_result
+
+        with pytest.raises(TypeError, match="float"):
+            _normalize_evaluator_result([Evaluation(name="a", value=1.0), 0.5])
+
+    def test_run_evaluator_logs_unsupported_value(self, caplog):
+        from langfuse.experiment import _run_evaluator
+
+        def bare_value_evaluator(**kwargs):
+            return 0.9
+
+        with caplog.at_level("ERROR"):
+            result = asyncio.run(_run_evaluator(bare_value_evaluator, output="x"))
+
+        assert result == []
+        assert "bare_value_evaluator" in caplog.text
+        assert "float" in caplog.text
