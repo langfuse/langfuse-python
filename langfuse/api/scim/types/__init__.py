@@ -10,6 +10,7 @@ if typing.TYPE_CHECKING:
     from .bulk_config import BulkConfig
     from .empty_response import EmptyResponse
     from .filter_config import FilterConfig
+    from .group_meta import GroupMeta
     from .resource_meta import ResourceMeta
     from .resource_type import ResourceType
     from .resource_types_response import ResourceTypesResponse
@@ -18,8 +19,16 @@ if typing.TYPE_CHECKING:
     from .schemas_response import SchemasResponse
     from .scim_email import ScimEmail
     from .scim_feature_support import ScimFeatureSupport
+    from .scim_group import ScimGroup
+    from .scim_group_member import ScimGroupMember
+    from .scim_group_member_reference import ScimGroupMemberReference
+    from .scim_group_request import ScimGroupRequest
+    from .scim_groups_list_response import ScimGroupsListResponse
     from .scim_name import ScimName
+    from .scim_patch_operation import ScimPatchOperation
+    from .scim_patch_request import ScimPatchRequest
     from .scim_user import ScimUser
+    from .scim_user_summary import ScimUserSummary
     from .scim_users_list_response import ScimUsersListResponse
     from .service_provider_config import ServiceProviderConfig
     from .user_meta import UserMeta
@@ -28,6 +37,7 @@ _dynamic_imports: typing.Dict[str, str] = {
     "BulkConfig": ".bulk_config",
     "EmptyResponse": ".empty_response",
     "FilterConfig": ".filter_config",
+    "GroupMeta": ".group_meta",
     "ResourceMeta": ".resource_meta",
     "ResourceType": ".resource_type",
     "ResourceTypesResponse": ".resource_types_response",
@@ -36,8 +46,16 @@ _dynamic_imports: typing.Dict[str, str] = {
     "SchemasResponse": ".schemas_response",
     "ScimEmail": ".scim_email",
     "ScimFeatureSupport": ".scim_feature_support",
+    "ScimGroup": ".scim_group",
+    "ScimGroupMember": ".scim_group_member",
+    "ScimGroupMemberReference": ".scim_group_member_reference",
+    "ScimGroupRequest": ".scim_group_request",
+    "ScimGroupsListResponse": ".scim_groups_list_response",
     "ScimName": ".scim_name",
+    "ScimPatchOperation": ".scim_patch_operation",
+    "ScimPatchRequest": ".scim_patch_request",
     "ScimUser": ".scim_user",
+    "ScimUserSummary": ".scim_user_summary",
     "ScimUsersListResponse": ".scim_users_list_response",
     "ServiceProviderConfig": ".service_provider_config",
     "UserMeta": ".user_meta",
@@ -76,6 +94,7 @@ __all__ = [
     "BulkConfig",
     "EmptyResponse",
     "FilterConfig",
+    "GroupMeta",
     "ResourceMeta",
     "ResourceType",
     "ResourceTypesResponse",
@@ -84,8 +103,16 @@ __all__ = [
     "SchemasResponse",
     "ScimEmail",
     "ScimFeatureSupport",
+    "ScimGroup",
+    "ScimGroupMember",
+    "ScimGroupMemberReference",
+    "ScimGroupRequest",
+    "ScimGroupsListResponse",
     "ScimName",
+    "ScimPatchOperation",
+    "ScimPatchRequest",
     "ScimUser",
+    "ScimUserSummary",
     "ScimUsersListResponse",
     "ServiceProviderConfig",
     "UserMeta",

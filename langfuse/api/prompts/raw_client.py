@@ -2,6 +2,7 @@
 
 import datetime as dt
 import typing
+import typing_extensions
 from json.decoder import JSONDecodeError
 
 from ..commons.errors.access_denied_error import AccessDeniedError
@@ -20,6 +21,7 @@ from ..core.serialization import convert_and_respect_annotation_metadata
 from .types.create_prompt_request import CreatePromptRequest
 from .types.prompt import Prompt
 from .types.prompt_meta_list_response import PromptMetaListResponse
+from .types.prompt_meta_list_v3response import PromptMetaListV3Response
 
 # this is used as the default value for optional parameters
 OMIT = typing.cast(typing.Any, ...)
@@ -151,6 +153,182 @@ class RawPromptsClient:
             body=_response_json,
         )
 
+    def list_v3(
+        self,
+        *,
+        name: typing.Optional[str] = None,
+        label: typing.Optional[str] = None,
+        tag: typing.Optional[str] = None,
+        version: typing.Optional[int] = None,
+        cursor: typing.Optional[str] = None,
+        limit: typing.Optional[int] = None,
+        from_updated_at: typing.Optional[dt.datetime] = None,
+        to_updated_at: typing.Optional[dt.datetime] = None,
+        filter: typing.Optional[str] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> HttpResponse[PromptMetaListV3Response]:
+        """
+        Get a list of prompts with their latest version, production version and shared tags.
+
+        Parameters
+        ----------
+        name : typing.Optional[str]
+
+        label : typing.Optional[str]
+
+        tag : typing.Optional[str]
+
+        version : typing.Optional[int]
+            Only include prompts that have this version number.
+
+        cursor : typing.Optional[str]
+            cursor from the previous response's meta.cursor, omit for the first page
+
+        limit : typing.Optional[int]
+            limit of items per page, between 1 and 100. Defaults to 10.
+
+        from_updated_at : typing.Optional[dt.datetime]
+            Optional filter to only include prompt versions created/updated on or after a certain datetime (ISO 8601)
+
+        to_updated_at : typing.Optional[dt.datetime]
+            Optional filter to only include prompt versions created/updated before a certain datetime (ISO 8601)
+
+        filter : typing.Optional[str]
+            JSON string containing an array of filter conditions, combined with AND.
+            When provided, this takes precedence over name, version,
+            label, tag, fromUpdatedAt, and toUpdatedAt. An empty array applies no
+            filters. Project scoping and pagination always apply.
+
+            Each condition requires `type`, `column`, `operator`, and `value`.
+            Supported types and columns:
+            - `string`: `id`, `name`, `type`. Operators: `=`, `contains`, `does not contain`, `starts with`, `ends with`, `is not empty`.
+            - `stringOptions`: `id`, `name`, `type`. Operators: `any of`, `none of`. Value: non-empty string array.
+            - `number`: `version`. Operators: `=`, `>`, `<`, `>=`, `<=`. Value: number.
+            - `datetime`: `createdAt`, `updatedAt`. Operators: `>`, `<`, `>=`, `<=`. Value: ISO 8601 timestamp.
+            - `arrayOptions`: `labels`, `tags`. Operators: `any of`, `all of`, `none of`. Value: non-empty string array.
+            - `stringObject`: `config`. Requires an additional `key` field. Operators: `=`, `contains`, `does not contain`, `starts with`, `ends with`, `is set`, `is not set`. Value: string (use an empty string for key-presence operators).
+
+            String equality is case-sensitive. String search operators use
+            case-insensitive SQL pattern matching: `%` matches any sequence and
+            `_` matches a single character. A backslash escapes these characters;
+            JSON-escape the backslash in the filter value. Asterisks are literal.
+            For config, an empty search value is treated as `is set`.
+
+            Filters select prompts with at least one matching version. The
+            returned fields always describe each prompt's latest and production
+            version, whether or not those versions match.
+
+            Example: [{"type":"string","column":"name","operator":"starts with","value":"tools/"},{"type":"string","column":"name","operator":"ends with","value":"/description"}]
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[PromptMetaListV3Response]
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            "api/public/v3/prompts",
+            method="GET",
+            params={
+                "name": name,
+                "label": label,
+                "tag": tag,
+                "version": version,
+                "cursor": cursor,
+                "limit": limit,
+                "fromUpdatedAt": serialize_datetime(from_updated_at)
+                if from_updated_at is not None
+                else None,
+                "toUpdatedAt": serialize_datetime(to_updated_at)
+                if to_updated_at is not None
+                else None,
+                "filter": filter,
+            },
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    PromptMetaListV3Response,
+                    parse_obj_as(
+                        type_=PromptMetaListV3Response,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise Error(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(
+                status_code=_response.status_code,
+                headers=dict(_response.headers),
+                body=_response.text,
+            )
+        raise ApiError(
+            status_code=_response.status_code,
+            headers=dict(_response.headers),
+            body=_response_json,
+        )
+
+    @typing_extensions.deprecated(
+        "This endpoint will be removed in the next major Langfuse version. Use `GET /api/public/v3/prompts` instead.",
+        category=None,
+    )
     def list(
         self,
         *,
@@ -161,6 +339,7 @@ class RawPromptsClient:
         limit: typing.Optional[int] = None,
         from_updated_at: typing.Optional[dt.datetime] = None,
         to_updated_at: typing.Optional[dt.datetime] = None,
+        filter: typing.Optional[str] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> HttpResponse[PromptMetaListResponse]:
         """
@@ -178,13 +357,39 @@ class RawPromptsClient:
             page number, starts at 1
 
         limit : typing.Optional[int]
-            limit of items per page
+            limit of items per page, between 1 and 100. Defaults to 10.
 
         from_updated_at : typing.Optional[dt.datetime]
             Optional filter to only include prompt versions created/updated on or after a certain datetime (ISO 8601)
 
         to_updated_at : typing.Optional[dt.datetime]
             Optional filter to only include prompt versions created/updated before a certain datetime (ISO 8601)
+
+        filter : typing.Optional[str]
+            JSON string containing an array of filter conditions, combined with AND.
+            When provided, this takes precedence over name, version,
+            label, tag, fromUpdatedAt, and toUpdatedAt. An empty array applies no
+            filters. Project scoping and pagination always apply.
+
+            Each condition requires `type`, `column`, `operator`, and `value`.
+            Supported types and columns:
+            - `string`: `id`, `name`, `type`. Operators: `=`, `contains`, `does not contain`, `starts with`, `ends with`, `is not empty`.
+            - `stringOptions`: `id`, `name`, `type`. Operators: `any of`, `none of`. Value: non-empty string array.
+            - `number`: `version`. Operators: `=`, `>`, `<`, `>=`, `<=`. Value: number.
+            - `datetime`: `createdAt`, `updatedAt`. Operators: `>`, `<`, `>=`, `<=`. Value: ISO 8601 timestamp.
+            - `arrayOptions`: `labels`, `tags`. Operators: `any of`, `all of`, `none of`. Value: non-empty string array.
+            - `stringObject`: `config`. Requires an additional `key` field. Operators: `=`, `contains`, `does not contain`, `starts with`, `ends with`, `is set`, `is not set`. Value: string (use an empty string for key-presence operators).
+
+            String equality is case-sensitive. String search operators use
+            case-insensitive SQL pattern matching: `%` matches any sequence and
+            `_` matches a single character. A backslash escapes these characters;
+            JSON-escape the backslash in the filter value. Asterisks are literal.
+            For config, an empty search value is treated as `is set`.
+
+            Filters apply to prompt versions before aggregation: returned versions,
+            labels, and lastConfig reflect only matching versions.
+
+            Example: [{"type":"string","column":"name","operator":"starts with","value":"tools/"},{"type":"string","column":"name","operator":"ends with","value":"/description"}]
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -208,6 +413,7 @@ class RawPromptsClient:
                 "toUpdatedAt": serialize_datetime(to_updated_at)
                 if to_updated_at is not None
                 else None,
+                "filter": filter,
             },
             request_options=request_options,
         )
@@ -632,6 +838,182 @@ class AsyncRawPromptsClient:
             body=_response_json,
         )
 
+    async def list_v3(
+        self,
+        *,
+        name: typing.Optional[str] = None,
+        label: typing.Optional[str] = None,
+        tag: typing.Optional[str] = None,
+        version: typing.Optional[int] = None,
+        cursor: typing.Optional[str] = None,
+        limit: typing.Optional[int] = None,
+        from_updated_at: typing.Optional[dt.datetime] = None,
+        to_updated_at: typing.Optional[dt.datetime] = None,
+        filter: typing.Optional[str] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AsyncHttpResponse[PromptMetaListV3Response]:
+        """
+        Get a list of prompts with their latest version, production version and shared tags.
+
+        Parameters
+        ----------
+        name : typing.Optional[str]
+
+        label : typing.Optional[str]
+
+        tag : typing.Optional[str]
+
+        version : typing.Optional[int]
+            Only include prompts that have this version number.
+
+        cursor : typing.Optional[str]
+            cursor from the previous response's meta.cursor, omit for the first page
+
+        limit : typing.Optional[int]
+            limit of items per page, between 1 and 100. Defaults to 10.
+
+        from_updated_at : typing.Optional[dt.datetime]
+            Optional filter to only include prompt versions created/updated on or after a certain datetime (ISO 8601)
+
+        to_updated_at : typing.Optional[dt.datetime]
+            Optional filter to only include prompt versions created/updated before a certain datetime (ISO 8601)
+
+        filter : typing.Optional[str]
+            JSON string containing an array of filter conditions, combined with AND.
+            When provided, this takes precedence over name, version,
+            label, tag, fromUpdatedAt, and toUpdatedAt. An empty array applies no
+            filters. Project scoping and pagination always apply.
+
+            Each condition requires `type`, `column`, `operator`, and `value`.
+            Supported types and columns:
+            - `string`: `id`, `name`, `type`. Operators: `=`, `contains`, `does not contain`, `starts with`, `ends with`, `is not empty`.
+            - `stringOptions`: `id`, `name`, `type`. Operators: `any of`, `none of`. Value: non-empty string array.
+            - `number`: `version`. Operators: `=`, `>`, `<`, `>=`, `<=`. Value: number.
+            - `datetime`: `createdAt`, `updatedAt`. Operators: `>`, `<`, `>=`, `<=`. Value: ISO 8601 timestamp.
+            - `arrayOptions`: `labels`, `tags`. Operators: `any of`, `all of`, `none of`. Value: non-empty string array.
+            - `stringObject`: `config`. Requires an additional `key` field. Operators: `=`, `contains`, `does not contain`, `starts with`, `ends with`, `is set`, `is not set`. Value: string (use an empty string for key-presence operators).
+
+            String equality is case-sensitive. String search operators use
+            case-insensitive SQL pattern matching: `%` matches any sequence and
+            `_` matches a single character. A backslash escapes these characters;
+            JSON-escape the backslash in the filter value. Asterisks are literal.
+            For config, an empty search value is treated as `is set`.
+
+            Filters select prompts with at least one matching version. The
+            returned fields always describe each prompt's latest and production
+            version, whether or not those versions match.
+
+            Example: [{"type":"string","column":"name","operator":"starts with","value":"tools/"},{"type":"string","column":"name","operator":"ends with","value":"/description"}]
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[PromptMetaListV3Response]
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            "api/public/v3/prompts",
+            method="GET",
+            params={
+                "name": name,
+                "label": label,
+                "tag": tag,
+                "version": version,
+                "cursor": cursor,
+                "limit": limit,
+                "fromUpdatedAt": serialize_datetime(from_updated_at)
+                if from_updated_at is not None
+                else None,
+                "toUpdatedAt": serialize_datetime(to_updated_at)
+                if to_updated_at is not None
+                else None,
+                "filter": filter,
+            },
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    PromptMetaListV3Response,
+                    parse_obj_as(
+                        type_=PromptMetaListV3Response,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise Error(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(
+                status_code=_response.status_code,
+                headers=dict(_response.headers),
+                body=_response.text,
+            )
+        raise ApiError(
+            status_code=_response.status_code,
+            headers=dict(_response.headers),
+            body=_response_json,
+        )
+
+    @typing_extensions.deprecated(
+        "This endpoint will be removed in the next major Langfuse version. Use `GET /api/public/v3/prompts` instead.",
+        category=None,
+    )
     async def list(
         self,
         *,
@@ -642,6 +1024,7 @@ class AsyncRawPromptsClient:
         limit: typing.Optional[int] = None,
         from_updated_at: typing.Optional[dt.datetime] = None,
         to_updated_at: typing.Optional[dt.datetime] = None,
+        filter: typing.Optional[str] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> AsyncHttpResponse[PromptMetaListResponse]:
         """
@@ -659,13 +1042,39 @@ class AsyncRawPromptsClient:
             page number, starts at 1
 
         limit : typing.Optional[int]
-            limit of items per page
+            limit of items per page, between 1 and 100. Defaults to 10.
 
         from_updated_at : typing.Optional[dt.datetime]
             Optional filter to only include prompt versions created/updated on or after a certain datetime (ISO 8601)
 
         to_updated_at : typing.Optional[dt.datetime]
             Optional filter to only include prompt versions created/updated before a certain datetime (ISO 8601)
+
+        filter : typing.Optional[str]
+            JSON string containing an array of filter conditions, combined with AND.
+            When provided, this takes precedence over name, version,
+            label, tag, fromUpdatedAt, and toUpdatedAt. An empty array applies no
+            filters. Project scoping and pagination always apply.
+
+            Each condition requires `type`, `column`, `operator`, and `value`.
+            Supported types and columns:
+            - `string`: `id`, `name`, `type`. Operators: `=`, `contains`, `does not contain`, `starts with`, `ends with`, `is not empty`.
+            - `stringOptions`: `id`, `name`, `type`. Operators: `any of`, `none of`. Value: non-empty string array.
+            - `number`: `version`. Operators: `=`, `>`, `<`, `>=`, `<=`. Value: number.
+            - `datetime`: `createdAt`, `updatedAt`. Operators: `>`, `<`, `>=`, `<=`. Value: ISO 8601 timestamp.
+            - `arrayOptions`: `labels`, `tags`. Operators: `any of`, `all of`, `none of`. Value: non-empty string array.
+            - `stringObject`: `config`. Requires an additional `key` field. Operators: `=`, `contains`, `does not contain`, `starts with`, `ends with`, `is set`, `is not set`. Value: string (use an empty string for key-presence operators).
+
+            String equality is case-sensitive. String search operators use
+            case-insensitive SQL pattern matching: `%` matches any sequence and
+            `_` matches a single character. A backslash escapes these characters;
+            JSON-escape the backslash in the filter value. Asterisks are literal.
+            For config, an empty search value is treated as `is set`.
+
+            Filters apply to prompt versions before aggregation: returned versions,
+            labels, and lastConfig reflect only matching versions.
+
+            Example: [{"type":"string","column":"name","operator":"starts with","value":"tools/"},{"type":"string","column":"name","operator":"ends with","value":"/description"}]
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -689,6 +1098,7 @@ class AsyncRawPromptsClient:
                 "toUpdatedAt": serialize_datetime(to_updated_at)
                 if to_updated_at is not None
                 else None,
+                "filter": filter,
             },
             request_options=request_options,
         )
