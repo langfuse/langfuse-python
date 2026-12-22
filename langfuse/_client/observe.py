@@ -7,6 +7,7 @@ from typing import (
     Any,
     AsyncGenerator,
     Callable,
+    Coroutine,
     Dict,
     Generator,
     Iterable,
@@ -569,7 +570,7 @@ observe = _decorator.observe
 
 
 class _ContextPreservedSyncGeneratorWrapper:
-    """Sync generator wrapper that ensures each iteration runs in preserved context."""
+    """Preserve tracing context across synchronous generator operations."""
 
     def __init__(
         self,
@@ -648,9 +649,19 @@ class _ContextPreservedSyncGeneratorWrapper:
             pass
 
     def __next__(self) -> Any:
+        return self._advance(method=self.generator.__next__)
+
+    def send(self, value: Any) -> Any:
+        return self._advance(method=self.generator.send, args=(value,))
+
+    def throw(self, *args: Any) -> Any:
+        return self._advance(method=self.generator.throw, args=args)
+
+    def _advance(
+        self, *, method: Callable[..., Any], args: Tuple[Any, ...] = ()
+    ) -> Any:
         try:
-            # Run the generator's __next__ in the preserved context
-            item = self.context.run(next, self.generator)
+            item: Any = self.context.run(method, *args)
             if self.capture_output:
                 self.items.append(item)
 
@@ -660,13 +671,18 @@ class _ContextPreservedSyncGeneratorWrapper:
             self._finalize()
             raise  # Re-raise StopIteration
 
-        except (Exception, asyncio.CancelledError) as e:
+        except GeneratorExit:
+            # Closing an enclosing generator is a normal exit here, as in close().
+            self._finalize()
+            raise
+
+        except BaseException as e:
             self._finalize_with_error(e)
             raise
 
 
 class _ContextPreservedAsyncGeneratorWrapper:
-    """Async generator wrapper that ensures each iteration runs in preserved context."""
+    """Preserve tracing context across asynchronous generator operations."""
 
     def __init__(
         self,
@@ -745,7 +761,7 @@ class _ContextPreservedAsyncGeneratorWrapper:
 
         try:
             await self._close_generator()
-        except (Exception, asyncio.CancelledError) as error:
+        except BaseException as error:
             self._finalize_with_error(error)
             raise
         else:
@@ -755,7 +771,29 @@ class _ContextPreservedAsyncGeneratorWrapper:
                 self._finalize()
 
     async def _close_generator(self) -> None:
-        await asyncio.create_task(self.generator.aclose(), context=self.context)
+        operation: Coroutine[Any, Any, Tuple[Any, Optional[BaseException]]] = (
+            self._run_operation(method=self.generator.aclose, args=())
+        )
+        close_task = asyncio.create_task(coro=operation, context=self.context)
+        cancellation: Optional[asyncio.CancelledError] = None
+        # The shield keeps a cancel from stopping the close task before it starts;
+        # a cancel that finds the cleanup suspended is forwarded to it with its
+        # message, as it would reach a native aclose().
+        while not close_task.done():
+            try:
+                await asyncio.shield(close_task)
+            except asyncio.CancelledError as cancelled:
+                if close_task.done():
+                    cancellation = cancelled
+                else:
+                    close_task.cancel(msg=cancelled.args[0] if cancelled.args else None)
+
+        close_error: Optional[BaseException]
+        _, close_error = close_task.result()
+        if close_error is not None:
+            raise close_error
+        if cancellation is not None:
+            raise cancellation
 
     async def close(self) -> None:
         await self.aclose()
@@ -767,12 +805,44 @@ class _ContextPreservedAsyncGeneratorWrapper:
             self._finalize()
 
     async def __anext__(self) -> Any:
+        return await self._advance(method=self.generator.__anext__)
+
+    async def asend(self, value: Any) -> Any:
+        return await self._advance(method=self.generator.asend, args=(value,))
+
+    async def athrow(self, *args: Any) -> Any:
+        return await self._advance(method=self.generator.athrow, args=args)
+
+    async def _run_operation(
+        self, method: Callable[..., Coroutine[Any, Any, Any]], args: Tuple[Any, ...]
+    ) -> Tuple[Any, Optional[BaseException]]:
         try:
-            # Run the generator's __anext__ in the preserved context
-            item = await asyncio.create_task(
-                self.generator.__anext__(),  # type: ignore
+            return await method(*args), None
+        except (GeneratorExit, KeyboardInterrupt, SystemExit) as error:
+            # Tasks otherwise re-raise KeyboardInterrupt and SystemExit before their
+            # awaiter can handle them, and close the awaiter on GeneratorExit.
+            return None, error
+
+    async def _advance(
+        self,
+        *,
+        method: Callable[..., Coroutine[Any, Any, Any]],
+        args: Tuple[Any, ...] = (),
+    ) -> Any:
+        try:
+            operation: Coroutine[Any, Any, Tuple[Any, Optional[BaseException]]] = (
+                self._run_operation(method=method, args=args)
+            )
+            item: Any
+            error: Optional[BaseException]
+            # Run the generator operation in the preserved context.
+            item, error = await asyncio.create_task(
+                coro=operation,
                 context=self.context,
             )
+
+            if error is not None:
+                raise error
 
             if self.capture_output:
                 self.items.append(item)
@@ -786,9 +856,16 @@ class _ContextPreservedAsyncGeneratorWrapper:
             if self._generator_never_resumed():
                 # Defer span end so aclose() can run the generator's cleanup first.
                 self._pending_error = e
+                if method == self.generator.athrow:
+                    # Exit protocols skip aclose() when athrow() fails, so close here.
+                    await self.aclose()
                 raise
             self._finalize_with_error(e)
             raise
-        except Exception as e:
+        except GeneratorExit:
+            # Closing an enclosing generator is a normal exit here, as in aclose().
+            self._finalize()
+            raise
+        except BaseException as e:
             self._finalize_with_error(e)
             raise
