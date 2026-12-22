@@ -56,30 +56,7 @@ langfuse.flush()
 
 ## AI Gateway
 
-Langfuse also includes the [AI Gateway](https://langfuse.com/docs/gateway/overview): one endpoint for model calls to OpenAI, Anthropic, Amazon Bedrock, and other providers. It needs no Langfuse SDK. Point your existing provider SDK or coding agent at the gateway and each call is logged as a Langfuse trace.
-
-- **Provider keys stay in the gateway.** Clients only hold a gateway key, see [keys and connections](https://langfuse.com/docs/gateway/concepts#credential-types).
-- **Cap spend** with [budgets](https://langfuse.com/docs/gateway/features/budgets) per key, user, group, or organization, and cap requests per minute with [rate limits](https://langfuse.com/docs/gateway/features/models#rate-limits).
-- **Control model access** with [model access policies](https://langfuse.com/docs/gateway/features/models#model-access-policies) and [guardrails](https://langfuse.com/docs/gateway/features/guardrails).
-- **Fallbacks and load balancing** across models and providers with [virtual models](https://langfuse.com/docs/gateway/features/virtual-models).
-
-```python
-# env: LANGFUSE_GATEWAY_KEY, LANGFUSE_GATEWAY_HOST (for example https://gateway.cloud.langfuse.com)
-
-import os
-
-from openai import OpenAI
-
-client = OpenAI(
-    base_url=os.environ["LANGFUSE_GATEWAY_HOST"] + "/openai/v1",
-    api_key=os.environ["LANGFUSE_GATEWAY_KEY"],
-)
-
-response = client.responses.create(model="<model-id>", input="Say hello")
-print(response.output_text)
-```
-
-See [Send your first request](https://langfuse.com/docs/gateway/get-started/first-request) for other clients and regional gateway hosts.
+This SDK has no gateway-specific features. The [Langfuse AI Gateway](https://langfuse.com/docs/gateway/overview) is a separate part of Langfuse that holds your provider keys, enforces budgets, rate limits, and model access, and logs every call as a trace. You use it by pointing your existing provider SDK or coding agent at the gateway, see [Send your first request](https://langfuse.com/docs/gateway/get-started/first-request).
 
 ## Docs
 
