@@ -56,7 +56,7 @@ langfuse.flush()
 
 ## AI Gateway
 
-This SDK has no gateway-specific features. The [Langfuse AI Gateway](https://langfuse.com/docs/gateway/overview) is a separate part of Langfuse that holds your provider keys, enforces budgets, rate limits, and model access, and logs every call as a trace. You use it by pointing your existing provider SDK or coding agent at the gateway, see [Send your first request](https://langfuse.com/docs/gateway/get-started/first-request).
+The [Langfuse AI Gateway](https://langfuse.com/docs/gateway/overview) is a separate part of Langfuse that holds your provider keys, enforces budgets, rate limits, and model access, and logs every call as a trace. You use it by pointing your existing provider SDK or coding agent at the gateway, see [Send your first request](https://langfuse.com/docs/gateway/get-started/first-request).
 
 ## Docs
 
