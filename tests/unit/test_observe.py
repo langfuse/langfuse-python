@@ -721,6 +721,58 @@ async def test_async_generator_wrapper_aclose_timeout_escapes_hung_cleanup() -> 
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("cleanup_reraises", [True, False])
+async def test_async_generator_wrapper_aclose_forwards_cancel_message_to_cleanup(
+    cleanup_reraises: bool,
+) -> None:
+    seen: list[tuple[Any, ...]] = []
+    cleanup_waiting = asyncio.Event()
+    release = asyncio.Event()
+
+    async def generator() -> AsyncGenerator[str, None]:
+        try:
+            yield "item_0"
+        finally:
+            cleanup_waiting.set()
+            try:
+                await release.wait()
+            except asyncio.CancelledError as cancelled:
+                seen.append(cancelled.args)
+                if cleanup_reraises:
+                    raise
+
+    span = SpanRecorder()
+    wrapper = _ContextPreservedAsyncGeneratorWrapper(
+        generator(),
+        contextvars.copy_context(),
+        cast(Any, span),
+        False,
+        None,
+    )
+    assert await wrapper.__anext__() == "item_0"
+
+    async def close() -> tuple[Any, ...] | None:
+        try:
+            await wrapper.aclose()
+        except asyncio.CancelledError as cancelled:
+            return cancelled.args
+        return None
+
+    closer = asyncio.create_task(close())
+    await cleanup_waiting.wait()
+    closer.cancel("shutdown")
+    done, _ = await asyncio.wait({closer}, timeout=1)
+    release.set()
+    await asyncio.wait({closer})
+
+    assert closer in done
+    assert seen == [("shutdown",)]
+    # As with a native aclose(), the caller sees the cancel only if cleanup re-raises it.
+    assert closer.result() == (("shutdown",) if cleanup_reraises else None)
+    assert span.ended == 1
+
+
+@pytest.mark.asyncio
 async def test_async_generator_wrapper_aclose_preserves_context() -> None:
     marker = contextvars.ContextVar("marker", default="ambient")
     seen: list[str] = []
