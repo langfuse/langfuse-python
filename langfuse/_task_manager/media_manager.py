@@ -12,7 +12,7 @@ from langfuse._utils.retry import call_with_retries, is_retryable_status
 from langfuse.api import LangfuseAPI, MediaContentType
 from langfuse.api.core import ApiError, RequestOptions
 from langfuse.logger import langfuse_logger as logger
-from langfuse.media import LangfuseMedia
+from langfuse.media import LangfuseMedia, _send_to_signed_url
 
 from .media_upload_queue import UploadMediaJob
 
@@ -463,8 +463,11 @@ class MediaManager:
             headers["x-amz-checksum-sha256"] = data["content_sha256_hash"]
 
         def _upload_with_status_check() -> httpx.Response:
-            response = self._httpx_client.put(
+            response = _send_to_signed_url(
+                self._httpx_client,
+                "PUT",
                 upload_url,
+                timeout=self._httpx_client.timeout,
                 headers=headers,
                 content=data["content_bytes"],
             )
