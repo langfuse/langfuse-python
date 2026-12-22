@@ -3709,6 +3709,37 @@ class TestPropagateAttributesPrompt(TestPropagateAttributesBase):
             child_span, LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_VERSION
         )
 
+    @pytest.mark.parametrize("bad_version", ["²", "١"])
+    def test_prompt_with_non_ascii_digit_version_dropped(
+        self, langfuse_client, memory_exporter, bad_version
+    ):
+        """Verify non-ASCII Unicode digits do not crash int() coercion."""
+        with propagate_attributes(prompt={"name": "prompt", "version": bad_version}):
+            child = langfuse_client.start_observation(name="child-span")
+            child.end()
+
+        child_span = self.get_span_by_name(memory_exporter, "child-span")
+        self.verify_missing_attribute(
+            child_span, LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_NAME
+        )
+        self.verify_missing_attribute(
+            child_span, LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_VERSION
+        )
+
+    def test_prompt_baggage_non_ascii_digit_version_not_coerced(
+        self, langfuse_client, memory_exporter
+    ):
+        """Verify non-ASCII Unicode digits in baggage do not crash int() coercion."""
+        from langfuse._client.propagation import _get_propagated_attributes_from_context
+
+        ctx = baggage.set_baggage(
+            "langfuse_prompt_version",
+            "²",
+            context=context.get_current(),
+        )
+        attrs = _get_propagated_attributes_from_context(ctx)
+        assert attrs.get(LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_VERSION) == "²"
+
     def test_explicit_prompt_takes_precedence_over_propagated(
         self, langfuse_client, memory_exporter
     ):
