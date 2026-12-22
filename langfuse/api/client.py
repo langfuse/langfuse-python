@@ -12,6 +12,7 @@ if typing.TYPE_CHECKING:
         AnnotationQueuesClient,
         AsyncAnnotationQueuesClient,
     )
+    from .audit_log_export.client import AsyncAuditLogExportClient, AuditLogExportClient
     from .blob_storage_integrations.client import (
         AsyncBlobStorageIntegrationsClient,
         BlobStorageIntegrationsClient,
@@ -128,6 +129,7 @@ class LangfuseAPI:
             timeout=_defaulted_timeout,
         )
         self._annotation_queues: typing.Optional[AnnotationQueuesClient] = None
+        self._audit_log_export: typing.Optional[AuditLogExportClient] = None
         self._blob_storage_integrations: typing.Optional[
             BlobStorageIntegrationsClient
         ] = None
@@ -166,6 +168,16 @@ class LangfuseAPI:
                 client_wrapper=self._client_wrapper
             )
         return self._annotation_queues
+
+    @property
+    def audit_log_export(self):
+        if self._audit_log_export is None:
+            from .audit_log_export.client import AuditLogExportClient  # noqa: E402
+
+            self._audit_log_export = AuditLogExportClient(
+                client_wrapper=self._client_wrapper
+            )
+        return self._audit_log_export
 
     @property
     def blob_storage_integrations(self):
@@ -473,6 +485,7 @@ class AsyncLangfuseAPI:
             timeout=_defaulted_timeout,
         )
         self._annotation_queues: typing.Optional[AsyncAnnotationQueuesClient] = None
+        self._audit_log_export: typing.Optional[AsyncAuditLogExportClient] = None
         self._blob_storage_integrations: typing.Optional[
             AsyncBlobStorageIntegrationsClient
         ] = None
@@ -511,6 +524,16 @@ class AsyncLangfuseAPI:
                 client_wrapper=self._client_wrapper
             )
         return self._annotation_queues
+
+    @property
+    def audit_log_export(self):
+        if self._audit_log_export is None:
+            from .audit_log_export.client import AsyncAuditLogExportClient  # noqa: E402
+
+            self._audit_log_export = AsyncAuditLogExportClient(
+                client_wrapper=self._client_wrapper
+            )
+        return self._audit_log_export
 
     @property
     def blob_storage_integrations(self):
