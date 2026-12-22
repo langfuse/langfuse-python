@@ -771,7 +771,24 @@ class _ContextPreservedAsyncGeneratorWrapper:
                 self._finalize()
 
     async def _close_generator(self) -> None:
-        await self._run_in_context(method=self.generator.aclose)
+        operation: Coroutine[Any, Any, Tuple[Any, Optional[BaseException]]] = (
+            self._run_operation(method=self.generator.aclose, args=())
+        )
+        close_task = asyncio.create_task(coro=operation, context=self.context)
+        cancellation: Optional[asyncio.CancelledError] = None
+        # Shield the cleanup so cancelling the caller cannot skip or cut it short.
+        while not close_task.done():
+            try:
+                await asyncio.shield(close_task)
+            except asyncio.CancelledError as cancelled:
+                cancellation = cancelled
+
+        close_error: Optional[BaseException]
+        _, close_error = close_task.result()
+        if close_error is not None:
+            raise close_error
+        if cancellation is not None:
+            raise cancellation
 
     async def close(self) -> None:
         await self.aclose()
@@ -801,28 +818,6 @@ class _ContextPreservedAsyncGeneratorWrapper:
             # awaiter can handle them, and close the awaiter on GeneratorExit.
             return None, error
 
-    async def _run_in_context(
-        self,
-        *,
-        method: Callable[..., Coroutine[Any, Any, Any]],
-        args: Tuple[Any, ...] = (),
-    ) -> Any:
-        operation: Coroutine[Any, Any, Tuple[Any, Optional[BaseException]]] = (
-            self._run_operation(method=method, args=args)
-        )
-        item: Any
-        error: Optional[BaseException]
-        # Run the generator operation in the preserved context.
-        item, error = await asyncio.create_task(
-            coro=operation,
-            context=self.context,
-        )
-
-        if error is not None:
-            raise error
-
-        return item
-
     async def _advance(
         self,
         *,
@@ -830,7 +825,19 @@ class _ContextPreservedAsyncGeneratorWrapper:
         args: Tuple[Any, ...] = (),
     ) -> Any:
         try:
-            item: Any = await self._run_in_context(method=method, args=args)
+            operation: Coroutine[Any, Any, Tuple[Any, Optional[BaseException]]] = (
+                self._run_operation(method=method, args=args)
+            )
+            item: Any
+            error: Optional[BaseException]
+            # Run the generator operation in the preserved context.
+            item, error = await asyncio.create_task(
+                coro=operation,
+                context=self.context,
+            )
+
+            if error is not None:
+                raise error
 
             if self.capture_output:
                 self.items.append(item)

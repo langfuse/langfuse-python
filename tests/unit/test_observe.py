@@ -314,6 +314,46 @@ async def test_observed_async_context_manager_cleanup_exit_reaches_handler_when_
         await manager.gen.aclose()
 
 
+@pytest.mark.asyncio
+async def test_observed_async_context_manager_finishes_cleanup_after_second_cancel(
+    native_memory_client: Langfuse,
+    memory_exporter: InMemorySpanExporter,
+) -> None:
+    cleanup: list[str] = []
+
+    @asynccontextmanager
+    @observe(capture_output=False)
+    async def resource() -> AsyncGenerator[None, None]:
+        try:
+            yield
+        finally:
+            # A second cancel lands while the cleanup is suspended.
+            asyncio.get_running_loop().call_soon(consumer.cancel)
+            await asyncio.sleep(0)
+            cleanup.append("closed")
+
+    manager = resource()
+
+    async def use_resource() -> None:
+        async with manager:
+            # Cancel lands before the athrow() task's first step.
+            asyncio.get_running_loop().call_soon(consumer.cancel)
+            raise ValueError("application failed")
+
+    consumer = asyncio.create_task(use_resource())
+    try:
+        with pytest.raises(asyncio.CancelledError):
+            await consumer
+
+        assert cleanup == ["closed"]
+        native_memory_client.flush()
+        spans = memory_exporter.get_finished_spans()
+        assert len(spans) == 1
+        assert spans[0].status.status_code == StatusCode.ERROR
+    finally:
+        await manager.gen.aclose()
+
+
 def test_observed_generator_send_and_throw_preserve_context_and_output(
     langfuse_memory_client: Langfuse,
     memory_exporter: InMemorySpanExporter,
@@ -597,6 +637,41 @@ async def test_async_generator_wrapper_aclose_ends_span_without_exhaustion() -> 
 
     assert span.ended == 1
     assert span.updates == []
+
+
+@pytest.mark.asyncio
+async def test_async_generator_wrapper_aclose_runs_cleanup_when_cancelled_before_close_starts() -> (
+    None
+):
+    cleanup: list[str] = []
+
+    async def generator() -> AsyncGenerator[str, None]:
+        try:
+            yield "item_0"
+        finally:
+            cleanup.append("closed")
+
+    span = SpanRecorder()
+    raw = generator()
+    wrapper = _ContextPreservedAsyncGeneratorWrapper(
+        raw,
+        contextvars.copy_context(),
+        cast(Any, span),
+        False,
+        None,
+    )
+    assert await wrapper.__anext__() == "item_0"
+
+    closer = asyncio.create_task(wrapper.aclose())
+    await asyncio.sleep(0)
+    # Cancel lands before the close task's first step.
+    closer.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await closer
+
+    assert raw.ag_frame is None
+    assert cleanup == ["closed"]
+    assert span.ended == 1
 
 
 @pytest.mark.asyncio
