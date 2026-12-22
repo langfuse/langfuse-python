@@ -1,3 +1,4 @@
+import asyncio
 import importlib
 from contextvars import copy_context
 from unittest.mock import patch
@@ -1309,3 +1310,93 @@ def test_bind_tools_tool_definitions_stay_in_openai_format(
     assert tool_definition["type"] == "function"
     assert tool_definition["function"]["name"] == "example_tool"
     assert "query" in tool_definition["function"]["parameters"]["properties"]
+
+
+def _approval_graph():
+    langgraph_graph = pytest.importorskip("langgraph.graph")
+    langgraph_types = pytest.importorskip("langgraph.types")
+    InMemorySaver = pytest.importorskip("langgraph.checkpoint.memory").InMemorySaver
+
+    def ask_for_approval(state):
+        return {"approved": langgraph_types.interrupt("approve?")}
+
+    graph = langgraph_graph.StateGraph(dict)
+    graph.add_node("ask_for_approval", ask_for_approval)
+    graph.add_edge(langgraph_graph.START, "ask_for_approval")
+    graph.add_edge("ask_for_approval", langgraph_graph.END)
+    return graph.compile(checkpointer=InMemorySaver()), langgraph_types.Command
+
+
+@pytest.mark.parametrize("run_mode", ["invoke", "stream", "ainvoke", "astream"])
+def test_real_langgraph_interrupt_and_resume_share_one_trace(
+    memory_exporter, langfuse_memory_client, run_mode
+):
+    # A real LangGraph graph does not raise when a node calls `interrupt()`: the
+    # root run ends normally with the interrupt in its result.
+    app, Command = _approval_graph()
+    handler = CallbackHandler()
+    config = {
+        "configurable": {"thread_id": f"thread-{run_mode}"},
+        "callbacks": [handler],
+    }
+
+    def run(graph_input):
+        if run_mode == "invoke":
+            return app.invoke(graph_input, config)
+        if run_mode == "stream":
+            return list(app.stream(graph_input, config))
+        if run_mode == "ainvoke":
+            return asyncio.run(app.ainvoke(graph_input, config))
+
+        async def collect():
+            return [chunk async for chunk in app.astream(graph_input, config)]
+
+        return asyncio.run(collect())
+
+    context_token = otel_context.attach(otel_context.Context())
+    try:
+        run({"question": "deploy?"})
+        assert _has_pending_resume_context(handler, f"thread-{run_mode}")
+
+        run(Command(resume=True))
+    finally:
+        otel_context.detach(context_token)
+
+    handler._langfuse_client.flush()
+    root_spans = [
+        span
+        for span in memory_exporter.get_finished_spans()
+        if span.name == "LangGraph"
+    ]
+    assert len(root_spans) == 2
+    initial_span = next(span for span in root_spans if span.parent is None)
+    resumed_span = next(span for span in root_spans if span.parent is not None)
+
+    assert resumed_span.context.trace_id == initial_span.context.trace_id
+    _assert_parent_child(initial_span, resumed_span)
+    assert not _has_pending_resume_context(handler, f"thread-{run_mode}")
+
+
+def test_real_langgraph_run_without_interrupt_leaves_no_resume_context(
+    memory_exporter, langfuse_memory_client
+):
+    langgraph_graph = pytest.importorskip("langgraph.graph")
+
+    graph = langgraph_graph.StateGraph(dict)
+    graph.add_node("answer", lambda state: {"answer": "done"})
+    graph.add_edge(langgraph_graph.START, "answer")
+    graph.add_edge("answer", langgraph_graph.END)
+    app = graph.compile()
+    handler = CallbackHandler()
+
+    context_token = otel_context.attach(otel_context.Context())
+    try:
+        app.invoke(
+            {"question": "hi"},
+            {"configurable": {"thread_id": "thread-done"}, "callbacks": [handler]},
+        )
+    finally:
+        otel_context.detach(context_token)
+
+    assert not _has_pending_resume_context(handler, "thread-done")
+    assert handler._root_run_states == {}
