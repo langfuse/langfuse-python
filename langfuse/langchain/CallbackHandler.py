@@ -1192,11 +1192,13 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
                 serialized=serialized, metadata=metadata, kwargs=kwargs
             )
 
-            registered_prompt = None
+            registered_prompt = (
+                metadata.get("langfuse_prompt") if isinstance(metadata, dict) else None
+            )
             current_parent_run_id = parent_run_id
 
-            # Check all parents for registered prompt
-            while current_parent_run_id is not None:
+            # Check all parents for registered prompt if not directly provided on this LLM run
+            while registered_prompt is None and current_parent_run_id is not None:
                 registered_prompt = self._prompt_to_parent_run_map.get(
                     current_parent_run_id
                 )
