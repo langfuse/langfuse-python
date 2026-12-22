@@ -4,12 +4,14 @@ import datetime as dt
 import enum
 import math
 from asyncio import Queue
+from collections import ChainMap, UserDict
 from collections.abc import Sequence
 from dataclasses import asdict, is_dataclass
 from datetime import date, datetime
 from json import JSONEncoder
 from logging import getLogger
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, Optional
 from uuid import UUID
 
@@ -223,6 +225,16 @@ class EventSerializer(JSONEncoder):
             # Useful for serializing protobuf messages
             if isinstance(obj, Sequence):
                 return [self.default(item) for item in obj]
+
+            # These would otherwise be emptied by the __slots__ branch below. Other
+            # Mapping types are left out on purpose: HTTP headers and os.environ
+            # are mappings too, and their items can hold credentials.
+            if isinstance(obj, (UserDict, MappingProxyType)) or (
+                # A ChainMap is often layered on top of os.environ
+                isinstance(obj, ChainMap)
+                and all(isinstance(m, (dict, UserDict)) for m in obj.maps)
+            ):
+                return {self.default(k): self.default(v) for k, v in obj.items()}
 
             # Never expand SDK/HTTP runtime objects via __slots__/__dict__, as
             # they hold credentials (secret_key, Basic Auth headers) and large internal state.
