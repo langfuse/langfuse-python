@@ -761,7 +761,7 @@ class _ContextPreservedAsyncGeneratorWrapper:
 
         try:
             await self._close_generator()
-        except (Exception, asyncio.CancelledError) as error:
+        except BaseException as error:
             self._finalize_with_error(error)
             raise
         else:
@@ -771,7 +771,7 @@ class _ContextPreservedAsyncGeneratorWrapper:
                 self._finalize()
 
     async def _close_generator(self) -> None:
-        await asyncio.create_task(self.generator.aclose(), context=self.context)
+        await self._run_in_context(method=self.generator.aclose)
 
     async def close(self) -> None:
         await self.aclose()
@@ -801,6 +801,28 @@ class _ContextPreservedAsyncGeneratorWrapper:
             # awaiter can handle them, and close the awaiter on GeneratorExit.
             return None, error
 
+    async def _run_in_context(
+        self,
+        *,
+        method: Callable[..., Coroutine[Any, Any, Any]],
+        args: Tuple[Any, ...] = (),
+    ) -> Any:
+        operation: Coroutine[Any, Any, Tuple[Any, Optional[BaseException]]] = (
+            self._run_operation(method=method, args=args)
+        )
+        item: Any
+        error: Optional[BaseException]
+        # Run the generator operation in the preserved context.
+        item, error = await asyncio.create_task(
+            coro=operation,
+            context=self.context,
+        )
+
+        if error is not None:
+            raise error
+
+        return item
+
     async def _advance(
         self,
         *,
@@ -808,19 +830,7 @@ class _ContextPreservedAsyncGeneratorWrapper:
         args: Tuple[Any, ...] = (),
     ) -> Any:
         try:
-            operation: Coroutine[Any, Any, Tuple[Any, Optional[BaseException]]] = (
-                self._run_operation(method=method, args=args)
-            )
-            item: Any
-            error: Optional[BaseException]
-            # Run the generator operation in the preserved context.
-            item, error = await asyncio.create_task(
-                coro=operation,
-                context=self.context,
-            )
-
-            if error is not None:
-                raise error
+            item: Any = await self._run_in_context(method=method, args=args)
 
             if self.capture_output:
                 self.items.append(item)

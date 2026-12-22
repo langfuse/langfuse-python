@@ -271,6 +271,49 @@ async def test_observed_async_context_manager_closes_when_cancelled_before_athro
         await manager.gen.aclose()
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error_type", [KeyboardInterrupt, SystemExit])
+async def test_observed_async_context_manager_cleanup_exit_reaches_handler_when_cancelled_before_athrow(
+    native_memory_client: Langfuse,
+    memory_exporter: InMemorySpanExporter,
+    error_type: type[BaseException],
+) -> None:
+    caught_error: BaseException | None = None
+    cleanup_error = error_type("cleanup failed")
+
+    @asynccontextmanager
+    @observe(capture_output=False)
+    async def resource() -> AsyncGenerator[None, None]:
+        try:
+            yield
+        finally:
+            raise cleanup_error
+
+    manager = resource()
+
+    async def use_resource() -> None:
+        nonlocal caught_error
+        try:
+            async with manager:
+                # Cancel lands before the athrow() task's first step.
+                asyncio.get_running_loop().call_soon(consumer.cancel)
+                raise ValueError("application failed")
+        except error_type as error:
+            caught_error = error
+
+    consumer = asyncio.create_task(use_resource())
+    try:
+        await consumer
+
+        assert caught_error is cleanup_error
+        native_memory_client.flush()
+        spans = memory_exporter.get_finished_spans()
+        assert len(spans) == 1
+        assert spans[0].status.status_code == StatusCode.ERROR
+    finally:
+        await manager.gen.aclose()
+
+
 def test_observed_generator_send_and_throw_preserve_context_and_output(
     langfuse_memory_client: Langfuse,
     memory_exporter: InMemorySpanExporter,
