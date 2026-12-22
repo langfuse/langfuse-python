@@ -14,6 +14,7 @@ KNOWN_LLM_INSTRUMENTATION_SCOPE_PREFIXES = frozenset(
         "agent_framework",
         "autogen-core",
         "ai",
+        "gcp.vertex.agent",
         "haystack",
         "langsmith",
         "litellm",
