@@ -315,11 +315,13 @@ async def test_observed_async_context_manager_cleanup_exit_reaches_handler_when_
 
 
 @pytest.mark.asyncio
-async def test_observed_async_context_manager_finishes_cleanup_after_second_cancel(
+async def test_observed_async_context_manager_second_cancel_escapes_hung_cleanup(
     native_memory_client: Langfuse,
     memory_exporter: InMemorySpanExporter,
 ) -> None:
     cleanup: list[str] = []
+    cleanup_waiting = asyncio.Event()
+    release = asyncio.Event()
 
     @asynccontextmanager
     @observe(capture_output=False)
@@ -327,10 +329,12 @@ async def test_observed_async_context_manager_finishes_cleanup_after_second_canc
         try:
             yield
         finally:
-            # A second cancel lands while the cleanup is suspended.
-            asyncio.get_running_loop().call_soon(consumer.cancel)
-            await asyncio.sleep(0)
-            cleanup.append("closed")
+            cleanup_waiting.set()
+            try:
+                await release.wait()
+            except asyncio.CancelledError:
+                cleanup.append("cancelled")
+                raise
 
     manager = resource()
 
@@ -342,10 +346,15 @@ async def test_observed_async_context_manager_finishes_cleanup_after_second_canc
 
     consumer = asyncio.create_task(use_resource())
     try:
-        with pytest.raises(asyncio.CancelledError):
-            await consumer
+        await cleanup_waiting.wait()
+        consumer.cancel()
+        done, _ = await asyncio.wait({consumer}, timeout=1)
+        release.set()
+        await asyncio.wait({consumer})
 
-        assert cleanup == ["closed"]
+        assert consumer in done
+        assert consumer.cancelled()
+        assert cleanup == ["cancelled"]
         native_memory_client.flush()
         spans = memory_exporter.get_finished_spans()
         assert len(spans) == 1
@@ -671,6 +680,43 @@ async def test_async_generator_wrapper_aclose_runs_cleanup_when_cancelled_before
 
     assert raw.ag_frame is None
     assert cleanup == ["closed"]
+    assert span.ended == 1
+
+
+@pytest.mark.asyncio
+async def test_async_generator_wrapper_aclose_timeout_escapes_hung_cleanup() -> None:
+    cleanup: list[str] = []
+    release = asyncio.Event()
+
+    async def generator() -> AsyncGenerator[str, None]:
+        try:
+            yield "item_0"
+        finally:
+            try:
+                await release.wait()
+            except asyncio.CancelledError:
+                cleanup.append("cancelled")
+                raise
+
+    span = SpanRecorder()
+    wrapper = _ContextPreservedAsyncGeneratorWrapper(
+        generator(),
+        contextvars.copy_context(),
+        cast(Any, span),
+        False,
+        None,
+    )
+    assert await wrapper.__anext__() == "item_0"
+
+    closer = asyncio.create_task(asyncio.wait_for(wrapper.aclose(), timeout=0.05))
+    done, _ = await asyncio.wait({closer}, timeout=1)
+    release.set()
+    await asyncio.wait({closer})
+
+    assert closer in done
+    with pytest.raises(TimeoutError):
+        closer.result()
+    assert cleanup == ["cancelled"]
     assert span.ended == 1
 
 

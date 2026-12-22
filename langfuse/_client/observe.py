@@ -776,12 +776,17 @@ class _ContextPreservedAsyncGeneratorWrapper:
         )
         close_task = asyncio.create_task(coro=operation, context=self.context)
         cancellation: Optional[asyncio.CancelledError] = None
-        # Shield the cleanup so cancelling the caller cannot skip or cut it short.
+        # The shield keeps a cancel from stopping the close task before it starts;
+        # a cancel that finds the cleanup suspended is forwarded to it, as it would
+        # reach a native aclose().
         while not close_task.done():
             try:
                 await asyncio.shield(close_task)
             except asyncio.CancelledError as cancelled:
-                cancellation = cancelled
+                if close_task.done():
+                    cancellation = cancelled
+                else:
+                    close_task.cancel()
 
         close_error: Optional[BaseException]
         _, close_error = close_task.result()
