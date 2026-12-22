@@ -1309,3 +1309,46 @@ def test_bind_tools_tool_definitions_stay_in_openai_format(
     assert tool_definition["type"] == "function"
     assert tool_definition["function"]["name"] == "example_tool"
     assert "query" in tool_definition["function"]["parameters"]["properties"]
+
+
+@pytest.mark.parametrize("root_kind", ["tool", "retriever"])
+def test_root_tool_and_retriever_keep_trace_attribute_metadata(
+    langfuse_memory_client, get_span, json_attr, root_kind
+):
+    from langchain_core.documents import Document
+    from langchain_core.retrievers import BaseRetriever
+
+    class StaticRetriever(BaseRetriever):
+        def _get_relevant_documents(self, query, *, run_manager):
+            return [Document(page_content="doc")]
+
+    def lookup(query: str) -> str:
+        """Look something up."""
+        return "found"
+
+    runnable = (
+        StaticRetriever()
+        if root_kind == "retriever"
+        else StructuredTool.from_function(lookup, name="lookup")
+    )
+    runnable.invoke(
+        "query",
+        config={
+            "callbacks": [CallbackHandler()],
+            "metadata": {
+                "langfuse_session_id": "session-1",
+                "langfuse_user_id": "user-1",
+                "langfuse_tags": ["tag-1"],
+                "langfuse_prompt": "not-a-prompt",
+            },
+        },
+    )
+
+    langfuse_memory_client.flush()
+    span = get_span("StaticRetriever" if root_kind == "retriever" else "lookup")
+    metadata_prefix = LangfuseOtelSpanAttributes.OBSERVATION_METADATA
+
+    assert json_attr(span, f"{metadata_prefix}.langfuse_session_id") == "session-1"
+    assert json_attr(span, f"{metadata_prefix}.langfuse_user_id") == "user-1"
+    assert json_attr(span, f"{metadata_prefix}.langfuse_tags") == ["tag-1"]
+    assert f"{metadata_prefix}.langfuse_prompt" not in span.attributes
