@@ -450,3 +450,29 @@ async def test_duplicate_rows_split_across_an_empty_page_are_evaluated_once():
         call.kwargs["observation_id"] for call in client.create_score.call_args_list
     ]
     assert sorted(scored_ids) == [f"obs-{i}" for i in range(4)]
+
+
+@pytest.mark.asyncio
+async def test_evaluator_stats_counts_duplicated_trace_scores():
+    runner, _, _ = make_runner([make_observation(0), make_observation(1)])
+
+    result = await run(runner, _add_observation_scores_to_trace=True)
+
+    assert result.total_scores_created == 4
+    assert len(result.evaluator_stats) == 1
+    assert result.evaluator_stats[0].total_scores_created == 4
+
+
+@pytest.mark.asyncio
+async def test_max_items_counts_processed_items_after_deduplication():
+    duplicate = make_observation(1).model_copy(
+        update={"updated_at": BASE_TIME + timedelta(hours=1)}
+    )
+    runner, _, _ = make_runner(
+        [make_observation(0), make_observation(1), duplicate, make_observation(2)]
+    )
+
+    result = await run(runner, max_items=3, fetch_batch_size=2)
+
+    assert result.total_items_processed == 3
+    assert result.total_scores_created == 3
