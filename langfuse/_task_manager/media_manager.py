@@ -24,6 +24,14 @@ _NO_CLIENT_RETRIES: RequestOptions = {"max_retries": 0}
 _SHUTDOWN_SENTINEL = object()
 
 
+def _is_base64_data_uri(value: str) -> bool:
+    if not value.startswith("data:"):
+        return False
+
+    header, comma, payload = value.partition(",")
+    return bool(comma) and header.endswith(";base64") and payload.isascii()
+
+
 def _is_langfuse_media_reference(value: Any) -> bool:
     return (
         isinstance(value, str)
@@ -127,12 +135,7 @@ class MediaManager:
 
                 return data
 
-            if (
-                isinstance(data, str)
-                and data.startswith("data:")
-                and "," in data
-                and data.split(",", 1)[0].endswith(";base64")
-            ):
+            if isinstance(data, str) and _is_base64_data_uri(data):
                 media = LangfuseMedia(
                     obj=data,
                     base64_data_uri=data,

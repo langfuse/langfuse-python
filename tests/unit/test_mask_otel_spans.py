@@ -255,6 +255,26 @@ def test_export_stage_media_processes_direct_data_uri_string():
     assert not media_queue.empty()
 
 
+def test_export_preserves_text_starting_with_a_base64_data_uri(caplog):
+    exporter = InMemorySpanExporter()
+    media_manager, media_queue = _media_manager()
+    provider = _tracer_provider(exporter=exporter, media_manager=media_manager)
+    tracer = provider.get_tracer("openinference.instrumentation.openai")
+    text = "data:image/png;base64,YWJj\nStatus · complete"
+    tool_result = json.dumps({"stdout": text, "isImage": False})
+
+    with tracer.start_as_current_span("tool") as span:
+        span.set_attribute("output.value", text)
+        span.set_attribute("gen_ai.tool.call.result", tool_result)
+    provider.force_flush()
+
+    attributes = exporter.get_finished_spans()[0].attributes
+    assert attributes["output.value"] == text
+    assert json.loads(attributes["gen_ai.tool.call.result"])["stdout"] == text
+    assert media_queue.empty()
+    assert not any(record.levelno >= logging.ERROR for record in caplog.records)
+
+
 def test_export_stage_media_processes_json_encoded_metadata_data_uri():
     exporter = InMemorySpanExporter()
     media_manager, media_queue = _media_manager()
