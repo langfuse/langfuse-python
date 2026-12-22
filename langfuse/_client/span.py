@@ -79,9 +79,9 @@ def _is_metadata_key(key: str) -> bool:
 
 # Attributes the SDK may write in later updates of an observation. Metadata
 # leaves room for them, so that a later update (e.g. the output) still fits
-# into the span. Span-like observations and events only use the shared keys;
-# generation-like observations, and writes whose observation type is unknown,
-# also reserve the model keys. Mirrors langfuse-js.
+# into the span. Span-like observations and events use the shared keys, which
+# include usage and cost; generation-like observations, and writes whose
+# observation type is unknown, also reserve the model keys.
 _RESERVED_SPAN_ATTRIBUTE_KEYS: Tuple[str, ...] = (
     LangfuseOtelSpanAttributes.OBSERVATION_TYPE,
     LangfuseOtelSpanAttributes.OBSERVATION_LEVEL,
@@ -91,12 +91,12 @@ _RESERVED_SPAN_ATTRIBUTE_KEYS: Tuple[str, ...] = (
     LangfuseOtelSpanAttributes.OBSERVATION_INPUT,
     LangfuseOtelSpanAttributes.OBSERVATION_OUTPUT,
     LangfuseOtelSpanAttributes.OBSERVATION_SKILLS_AVAILABLE,
+    LangfuseOtelSpanAttributes.OBSERVATION_USAGE_DETAILS,
+    LangfuseOtelSpanAttributes.OBSERVATION_COST_DETAILS,
 )
 _RESERVED_OBSERVATION_ATTRIBUTE_KEYS: Tuple[str, ...] = (
     *_RESERVED_SPAN_ATTRIBUTE_KEYS,
     LangfuseOtelSpanAttributes.OBSERVATION_MODEL,
-    LangfuseOtelSpanAttributes.OBSERVATION_USAGE_DETAILS,
-    LangfuseOtelSpanAttributes.OBSERVATION_COST_DETAILS,
     LangfuseOtelSpanAttributes.OBSERVATION_COMPLETION_START_TIME,
     LangfuseOtelSpanAttributes.OBSERVATION_MODEL_PARAMETERS,
     LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_NAME,
@@ -309,8 +309,8 @@ class LangfuseObservationWrapper:
             completion_start_time: When the model started generating the response
             model: Name/identifier of the AI model used (e.g., "gpt-4")
             model_parameters: Parameters used for the model (e.g., temperature, max_tokens)
-            usage_details: Token usage information (e.g., prompt_tokens, completion_tokens)
-            cost_details: Cost information for the model call
+            usage_details: Usage information, e.g. tokens or units of a paid tool call
+            cost_details: Cost information, e.g. of a model call or a paid tool call
             prompt: Associated prompt template from Langfuse prompt management
         """
         self._otel_span = otel_span
@@ -390,6 +390,8 @@ class LangfuseObservationWrapper:
                     version=version,
                     level=level,
                     status_message=status_message,
+                    usage_details=usage_details,
+                    cost_details=cost_details,
                     observation_type=cast(
                         Optional[Union[ObservationTypeSpanLike, Literal["event"]]],
                         as_type
@@ -847,8 +849,8 @@ class LangfuseObservationWrapper:
             completion_start_time: When the generation started (for generation types)
             model: Model identifier used (for generation types)
             model_parameters: Parameters passed to the model (for generation types)
-            usage_details: Token or other usage statistics (for generation types)
-            cost_details: Cost breakdown for the operation (for generation types)
+            usage_details: Token or other usage statistics
+            cost_details: Cost breakdown for the operation
             prompt: Reference to the prompt used (for generation types)
             **kwargs: Additional keyword arguments (ignored)
         """
@@ -898,6 +900,8 @@ class LangfuseObservationWrapper:
                 version=version,
                 level=level,
                 status_message=status_message,
+                usage_details=usage_details,
+                cost_details=cost_details,
                 observation_type=cast(
                     Optional[Union[ObservationTypeSpanLike, Literal["event"]]],
                     self._observation_type
@@ -930,6 +934,8 @@ class LangfuseObservationWrapper:
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
+        usage_details: Optional[Dict[str, int]] = None,
+        cost_details: Optional[Dict[str, float]] = None,
     ) -> "LangfuseSpan": ...
 
     @overload
@@ -964,6 +970,8 @@ class LangfuseObservationWrapper:
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
+        usage_details: Optional[Dict[str, int]] = None,
+        cost_details: Optional[Dict[str, float]] = None,
     ) -> "LangfuseAgent": ...
 
     @overload
@@ -978,6 +986,8 @@ class LangfuseObservationWrapper:
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
+        usage_details: Optional[Dict[str, int]] = None,
+        cost_details: Optional[Dict[str, float]] = None,
     ) -> "LangfuseTool": ...
 
     @overload
@@ -992,6 +1002,8 @@ class LangfuseObservationWrapper:
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
+        usage_details: Optional[Dict[str, int]] = None,
+        cost_details: Optional[Dict[str, float]] = None,
     ) -> "LangfuseChain": ...
 
     @overload
@@ -1006,6 +1018,8 @@ class LangfuseObservationWrapper:
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
+        usage_details: Optional[Dict[str, int]] = None,
+        cost_details: Optional[Dict[str, float]] = None,
     ) -> "LangfuseRetriever": ...
 
     @overload
@@ -1020,6 +1034,8 @@ class LangfuseObservationWrapper:
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
+        usage_details: Optional[Dict[str, int]] = None,
+        cost_details: Optional[Dict[str, float]] = None,
     ) -> "LangfuseEvaluator": ...
 
     @overload
@@ -1054,6 +1070,8 @@ class LangfuseObservationWrapper:
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
+        usage_details: Optional[Dict[str, int]] = None,
+        cost_details: Optional[Dict[str, float]] = None,
     ) -> "LangfuseGuardrail": ...
 
     @overload
@@ -1068,6 +1086,8 @@ class LangfuseObservationWrapper:
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
+        usage_details: Optional[Dict[str, int]] = None,
+        cost_details: Optional[Dict[str, float]] = None,
     ) -> "LangfuseEvent": ...
 
     def start_observation(
@@ -1117,8 +1137,8 @@ class LangfuseObservationWrapper:
             completion_start_time: When the model started generating (for generation types)
             model: Name/identifier of the AI model used (for generation types)
             model_parameters: Parameters used for the model (for generation types)
-            usage_details: Token usage information (for generation types)
-            cost_details: Cost information (for generation types)
+            usage_details: Usage information, e.g. tokens or units of a paid tool call
+            cost_details: Cost information, e.g. of a model call or a paid tool call
             prompt: Associated prompt template (for generation types)
 
         Returns:
@@ -1143,6 +1163,8 @@ class LangfuseObservationWrapper:
                     version=version,
                     level=level,
                     status_message=status_message,
+                    usage_details=usage_details,
+                    cost_details=cost_details,
                 ).end(end_time=timestamp),
             )
 
@@ -1169,6 +1191,8 @@ class LangfuseObservationWrapper:
             "version": version,
             "level": level,
             "status_message": status_message,
+            "usage_details": usage_details,
+            "cost_details": cost_details,
         }
 
         if as_type in get_observation_types_list(ObservationTypeGenerationLike):
@@ -1177,8 +1201,6 @@ class LangfuseObservationWrapper:
                     "completion_start_time": completion_start_time,
                     "model": model,
                     "model_parameters": model_parameters,
-                    "usage_details": usage_details,
-                    "cost_details": cost_details,
                     "prompt": prompt,
                 }
             )
@@ -1197,6 +1219,8 @@ class LangfuseObservationWrapper:
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
+        usage_details: Optional[Dict[str, int]] = None,
+        cost_details: Optional[Dict[str, float]] = None,
     ) -> _AgnosticContextManager["LangfuseSpan"]: ...
 
     @overload
@@ -1251,6 +1275,8 @@ class LangfuseObservationWrapper:
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
+        usage_details: Optional[Dict[str, int]] = None,
+        cost_details: Optional[Dict[str, float]] = None,
     ) -> _AgnosticContextManager["LangfuseAgent"]: ...
 
     @overload
@@ -1265,6 +1291,8 @@ class LangfuseObservationWrapper:
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
+        usage_details: Optional[Dict[str, int]] = None,
+        cost_details: Optional[Dict[str, float]] = None,
     ) -> _AgnosticContextManager["LangfuseTool"]: ...
 
     @overload
@@ -1279,6 +1307,8 @@ class LangfuseObservationWrapper:
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
+        usage_details: Optional[Dict[str, int]] = None,
+        cost_details: Optional[Dict[str, float]] = None,
     ) -> _AgnosticContextManager["LangfuseChain"]: ...
 
     @overload
@@ -1293,6 +1323,8 @@ class LangfuseObservationWrapper:
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
+        usage_details: Optional[Dict[str, int]] = None,
+        cost_details: Optional[Dict[str, float]] = None,
     ) -> _AgnosticContextManager["LangfuseRetriever"]: ...
 
     @overload
@@ -1307,6 +1339,8 @@ class LangfuseObservationWrapper:
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
+        usage_details: Optional[Dict[str, int]] = None,
+        cost_details: Optional[Dict[str, float]] = None,
     ) -> _AgnosticContextManager["LangfuseEvaluator"]: ...
 
     @overload
@@ -1321,6 +1355,8 @@ class LangfuseObservationWrapper:
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
+        usage_details: Optional[Dict[str, int]] = None,
+        cost_details: Optional[Dict[str, float]] = None,
     ) -> _AgnosticContextManager["LangfuseGuardrail"]: ...
 
     def start_as_current_observation(  # type: ignore[misc]
@@ -1371,8 +1407,8 @@ class LangfuseObservationWrapper:
             completion_start_time: When the model started generating (for generation types)
             model: Name/identifier of the AI model used (for generation types)
             model_parameters: Parameters used for the model (for generation types)
-            usage_details: Token usage information (for generation types)
-            cost_details: Cost information (for generation types)
+            usage_details: Usage information, e.g. tokens or units of a paid tool call
+            cost_details: Cost information, e.g. of a model call or a paid tool call
             prompt: Associated prompt template (for generation types)
 
         Returns:
@@ -1475,6 +1511,8 @@ class LangfuseSpan(LangfuseObservationWrapper):
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
+        usage_details: Optional[Dict[str, int]] = None,
+        cost_details: Optional[Dict[str, float]] = None,
     ):
         """Initialize a new LangfuseSpan.
 
@@ -1489,6 +1527,8 @@ class LangfuseSpan(LangfuseObservationWrapper):
             version: Version identifier for the code or component
             level: Importance level of the span (info, warning, error)
             status_message: Optional status message for the span
+            usage_details: Usage information, e.g. units of a paid tool call
+            cost_details: Cost information for the span
         """
         super().__init__(
             otel_span=otel_span,
@@ -1502,6 +1542,8 @@ class LangfuseSpan(LangfuseObservationWrapper):
             version=version,
             level=level,
             status_message=status_message,
+            usage_details=usage_details,
+            cost_details=cost_details,
         )
 
 
@@ -1590,6 +1632,8 @@ class LangfuseEvent(LangfuseObservationWrapper):
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
+        usage_details: Optional[Dict[str, int]] = None,
+        cost_details: Optional[Dict[str, float]] = None,
     ):
         """Initialize a new LangfuseEvent span.
 
@@ -1604,6 +1648,8 @@ class LangfuseEvent(LangfuseObservationWrapper):
             version: Version identifier for the model or component
             level: Importance level of the generation (info, warning, error)
             status_message: Optional status message for the generation
+            usage_details: Usage information for the event
+            cost_details: Cost information for the event
         """
         super().__init__(
             otel_span=otel_span,
@@ -1617,6 +1663,8 @@ class LangfuseEvent(LangfuseObservationWrapper):
             version=version,
             level=level,
             status_message=status_message,
+            usage_details=usage_details,
+            cost_details=cost_details,
         )
 
     def update(
