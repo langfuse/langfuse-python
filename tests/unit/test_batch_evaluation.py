@@ -1,5 +1,6 @@
 """Unit tests for batch evaluation on the v2 observations API."""
 
+import asyncio
 import inspect
 import json
 from datetime import datetime, timedelta, timezone
@@ -389,6 +390,28 @@ async def test_async_mapper_and_evaluator_are_awaited():
     result = await run(runner, mapper=async_mapper, evaluators=[async_evaluator])
 
     assert result.total_scores_created == 2
+
+
+@pytest.mark.asyncio
+async def test_future_returning_mapper_and_evaluator_are_awaited():
+    # The callback protocols accept any awaitable, not only coroutines: a
+    # batcher or a scheduled async judge hands back a Future.
+    runner, _, _ = make_runner([make_observation(1)])
+
+    def future_mapper(*, item):
+        future = asyncio.get_running_loop().create_future()
+        future.set_result(mapper(item=item))
+        return future
+
+    def future_evaluator(*, output, **kwargs):
+        future = asyncio.get_running_loop().create_future()
+        future.set_result(Evaluation(name="future", value=1.0))
+        return future
+
+    result = await run(runner, mapper=future_mapper, evaluators=[future_evaluator])
+
+    assert result.total_items_processed == 1
+    assert result.total_scores_created == 1
 
 
 @pytest.mark.asyncio
