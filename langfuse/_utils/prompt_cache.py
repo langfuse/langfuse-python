@@ -23,6 +23,7 @@ _SHUTDOWN_SENTINEL = object()
 
 class PromptCacheItem:
     def __init__(self, prompt: PromptClient, ttl_seconds: int):
+        self.name = prompt.name
         self.value = prompt
         self._expiry = ttl_seconds + self.get_epoch_seconds()
 
@@ -181,10 +182,16 @@ class PromptCache:
             self._cache.pop(key, None)
 
     def invalidate(self, prompt_name: str) -> None:
-        """Invalidate all cached prompts with the given prompt name."""
+        """Invalidate all cached prompts with the given prompt name.
+
+        Cache keys are ``<name>-version:<n>`` or ``<name>-label:<label>`` and
+        prompt names may contain ``-``, so matching on the key prefix would also
+        evict unrelated prompts (for example, ``foobar`` when ``foo`` is
+        invalidated). Match the prompt name stored on each entry instead.
+        """
         with self._lock:
-            for key in list(self._cache):
-                if key.startswith(prompt_name):
+            for key, item in list(self._cache.items()):
+                if item.name == prompt_name:
                     del self._cache[key]
 
     def add_refresh_prompt_task(self, key: str, fetch_func: Callable[[], None]) -> None:
