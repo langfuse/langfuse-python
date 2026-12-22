@@ -965,3 +965,24 @@ class TestExperimentEventLoop:
         await beat
 
         assert max(gaps) < 0.25
+
+
+@pytest.mark.asyncio
+async def test_run_evaluator_and_task_await_futures():
+    # Both callbacks may return any awaitable, not only a coroutine.
+    from langfuse.experiment import _run_evaluator, _run_task
+
+    def future_evaluator(**kwargs):
+        future = asyncio.get_running_loop().create_future()
+        future.set_result(Evaluation(name="future", value=1.0))
+        return future
+
+    evaluations = await _run_evaluator(future_evaluator, output="answer")
+    assert [evaluation.name for evaluation in evaluations] == ["future"]
+
+    def future_task(*, item):
+        future = asyncio.get_running_loop().create_future()
+        future.set_result("done")
+        return future
+
+    assert await _run_task(future_task, item=None) == "done"
