@@ -1915,7 +1915,7 @@ class Langfuse:
             )
             ```
         """
-        if not seed:
+        if seed is None:
             span_id_int = RandomIdGenerator().generate_span_id()
 
             return self._format_otel_span_id(span_id_int)
@@ -1964,7 +1964,7 @@ class Langfuse:
                 pass
             ```
         """
-        if not seed:
+        if seed is None:
             trace_id_int = RandomIdGenerator().generate_trace_id()
 
             return Langfuse._format_otel_trace_id(trace_id_int)
