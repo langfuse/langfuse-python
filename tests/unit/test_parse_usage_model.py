@@ -79,7 +79,7 @@ def test_prompt_tokens_details_dict_empty():
 
 
 def test_anthropic_cache_creation_nested_dict():
-    """Anthropic extended prompt caching: cache_creation nested dict is flattened."""
+    """Anthropic extended prompt caching: TTL tiers map to canonical keys without inventing an aggregate."""
     usage = {
         "input_tokens": 9454,
         "output_tokens": 380,
@@ -90,46 +90,99 @@ def test_anthropic_cache_creation_nested_dict():
         },
     }
     result = _parse_usage_model(usage)
-    assert result["input"] == 9454
-    assert result["output"] == 380
-    assert result["cache_creation_ephemeral_1h_input_tokens"] == 0
-    assert result["cache_creation_ephemeral_5m_input_tokens"] == 2048
-    assert result["cache_creation_input_tokens"] == 2048
+    assert result == {
+        "input": 9454,
+        "output": 380,
+        "cache_read_input_tokens": 0,
+        "input_cache_creation_1h": 0,
+        "input_cache_creation_5m": 2048,
+    }
     # No nested dict may survive into the final usage model
     assert all(isinstance(v, int) for v in result.values())
 
 
-def test_anthropic_cache_creation_keeps_existing_aggregate():
-    """API-provided cache_creation_input_tokens is not overwritten by the computed sum."""
+def test_anthropic_cache_creation_deduplicates_aggregate():
+    """Fully attributed Anthropic cache_creation removes the aggregate to avoid double counting."""
+    usage = {
+        "input_tokens": 4,
+        "output_tokens": 153,
+        "cache_read_input_tokens": 0,
+        "cache_creation_input_tokens": 5544,
+        "cache_creation": {
+            "ephemeral_5m_input_tokens": 5544,
+            "ephemeral_1h_input_tokens": 0,
+        },
+    }
+    result = _parse_usage_model(usage)
+    assert result == {
+        "input": 4,
+        "output": 153,
+        "cache_read_input_tokens": 0,
+        "input_cache_creation_5m": 5544,
+        "input_cache_creation_1h": 0,
+    }
+    assert sum(result.values()) == 5701
+
+
+def test_anthropic_cache_creation_keeps_unattributed_remainder():
+    """Only unattributed cache creation tokens remain in cache_creation_input_tokens."""
     usage = {
         "input_tokens": 100,
         "output_tokens": 10,
-        "cache_creation_input_tokens": 3000,
+        "cache_creation_input_tokens": 3500,
         "cache_creation": {
             "ephemeral_1h_input_tokens": 1000,
             "ephemeral_5m_input_tokens": 2000,
         },
     }
     result = _parse_usage_model(usage)
-    assert result["cache_creation_input_tokens"] == 3000
-    assert result["cache_creation_ephemeral_1h_input_tokens"] == 1000
-    assert result["cache_creation_ephemeral_5m_input_tokens"] == 2000
+    assert result == {
+        "input": 100,
+        "output": 10,
+        "cache_creation_input_tokens": 500,
+        "input_cache_creation_1h": 1000,
+        "input_cache_creation_5m": 2000,
+    }
+    assert sum(result.values()) == 3610
 
 
 def test_anthropic_cache_creation_all_zero():
-    """All-zero cache_creation tiers: flattened keys kept, no aggregate invented."""
+    """All-zero cache_creation tiers: canonical keys kept, aggregate dropped."""
     usage = {
         "input_tokens": 50,
         "output_tokens": 5,
+        "cache_creation_input_tokens": 0,
         "cache_creation": {
             "ephemeral_1h_input_tokens": 0,
             "ephemeral_5m_input_tokens": 0,
         },
     }
     result = _parse_usage_model(usage)
-    assert result["cache_creation_ephemeral_1h_input_tokens"] == 0
-    assert result["cache_creation_ephemeral_5m_input_tokens"] == 0
-    assert "cache_creation_input_tokens" not in result
+    assert result == {
+        "input": 50,
+        "output": 5,
+        "input_cache_creation_1h": 0,
+        "input_cache_creation_5m": 0,
+    }
+
+
+def test_anthropic_cache_creation_ignores_invalid_tiers_and_keeps_aggregate():
+    """Empty or non-count cache_creation leaves cache_creation_input_tokens untouched."""
+    usage = {
+        "input_tokens": 50,
+        "output_tokens": 5,
+        "cache_creation_input_tokens": 500,
+        "cache_creation": {
+            "ephemeral_5m_input_tokens": True,
+            "ephemeral_1h_input_tokens": -10,
+        },
+    }
+    result = _parse_usage_model(usage)
+    assert result == {
+        "input": 50,
+        "output": 5,
+        "cache_creation_input_tokens": 500,
+    }
 
 
 def test_priority_tier_not_subtracted():
