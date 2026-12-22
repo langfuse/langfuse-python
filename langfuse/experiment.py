@@ -6,6 +6,7 @@ and result formatting.
 """
 
 import asyncio
+import inspect
 import warnings
 from datetime import datetime
 from typing import (
@@ -1042,7 +1043,7 @@ async def _run_evaluator(
         result = evaluator(**kwargs)
 
         # Handle async evaluators
-        if asyncio.iscoroutine(result):
+        if inspect.isawaitable(result):
             result = await result
 
         return _normalize_evaluator_result(result)
@@ -1061,7 +1062,7 @@ async def _run_task(task: TaskFunction, item: ExperimentItem) -> Any:
     result = task(item=item)
 
     # Handle async tasks
-    if asyncio.iscoroutine(result):
+    if inspect.isawaitable(result):
         result = await result
 
     return result
