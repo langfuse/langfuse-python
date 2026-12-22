@@ -12,11 +12,13 @@ from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
     ExportTraceServiceRequest,
 )
 from opentelemetry.sdk.environment_variables import (
+    OTEL_BSP_MAX_QUEUE_SIZE,
     OTEL_EXPORTER_OTLP_COMPRESSION,
     OTEL_EXPORTER_OTLP_TRACES_COMPRESSION,
 )
 from opentelemetry.sdk.trace import ReadableSpan, SpanLimits, TracerProvider
 from opentelemetry.sdk.trace.export import (
+    BatchSpanProcessor,
     SimpleSpanProcessor,
     SpanExporter,
     SpanExportResult,
@@ -79,6 +81,75 @@ def test_span_processor_uses_env_flush_settings_when_constructor_omits_them(
     try:
         assert processor._batch_processor._max_export_batch_size == 19
         assert processor._batch_processor._schedule_delay_millis == 3250
+    finally:
+        processor.shutdown()
+
+
+def _make_processor(**kwargs) -> LangfuseSpanProcessor:
+    return LangfuseSpanProcessor(
+        public_key="pk-test",
+        secret_key="sk-test",
+        base_url="http://localhost:3000",
+        span_exporter=NoOpSpanExporter(),
+        **kwargs,
+    )
+
+
+@pytest.fixture
+def queue_env(monkeypatch):
+    monkeypatch.delenv(LANGFUSE_FLUSH_AT, raising=False)
+    monkeypatch.delenv(OTEL_BSP_MAX_QUEUE_SIZE, raising=False)
+    return monkeypatch
+
+
+def test_flush_at_above_default_queue_size_widens_queue(queue_env):
+    flush_at = BatchSpanProcessor._default_max_queue_size() + 1
+    processor = _make_processor(flush_at=flush_at)
+
+    try:
+        assert processor._batch_processor._max_export_batch_size == flush_at
+        assert processor._batch_processor._max_queue_size == flush_at
+    finally:
+        processor.shutdown()
+
+
+def test_env_flush_at_above_default_queue_size_widens_queue(queue_env):
+    flush_at = BatchSpanProcessor._default_max_queue_size() + 1
+    queue_env.setenv(LANGFUSE_FLUSH_AT, str(flush_at))
+    processor = _make_processor()
+
+    try:
+        assert processor._batch_processor._max_export_batch_size == flush_at
+        assert processor._batch_processor._max_queue_size == flush_at
+    finally:
+        processor.shutdown()
+
+
+def test_flush_at_above_otel_env_queue_size_widens_queue(queue_env):
+    queue_env.setenv(OTEL_BSP_MAX_QUEUE_SIZE, "100")
+    processor = _make_processor(flush_at=500)
+
+    try:
+        assert processor._batch_processor._max_export_batch_size == 500
+        assert processor._batch_processor._max_queue_size == 500
+    finally:
+        processor.shutdown()
+
+
+@pytest.mark.parametrize(
+    "otel_queue_size, flush_at",
+    [(None, None), (None, 17), ("100", 50), ("100", 100), ("5000", 3000)],
+)
+def test_flush_at_within_queue_size_keeps_otel_queue_default(
+    queue_env, otel_queue_size, flush_at
+):
+    if otel_queue_size is not None:
+        queue_env.setenv(OTEL_BSP_MAX_QUEUE_SIZE, otel_queue_size)
+    expected_queue_size = BatchSpanProcessor._default_max_queue_size()
+    processor = _make_processor(flush_at=flush_at)
+
+    try:
+        assert processor._batch_processor._max_queue_size == expected_queue_size
     finally:
         processor.shutdown()
 
