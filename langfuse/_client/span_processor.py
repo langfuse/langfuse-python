@@ -226,9 +226,19 @@ class LangfuseSpanProcessor(BatchSpanProcessor):
                 mask_otel_spans=mask_otel_spans,
             )
 
+        # OTel rejects a batch size larger than its queue. Widen the queue only
+        # when flush_at needs it, so the OTel default (and OTEL_BSP_MAX_QUEUE_SIZE)
+        # stays in effect otherwise.
+        max_queue_size: Optional[int] = None
+        if flush_at is not None:
+            default_max_queue_size = BatchSpanProcessor._default_max_queue_size()
+            if flush_at > default_max_queue_size:
+                max_queue_size = flush_at
+
         super().__init__(
             span_exporter=span_exporter,
             export_timeout_millis=timeout * 1_000 if timeout else None,
+            max_queue_size=max_queue_size,
             max_export_batch_size=flush_at,
             schedule_delay_millis=flush_interval * 1_000
             if flush_interval is not None
