@@ -428,6 +428,20 @@ class Langfuse:
             else otel_trace_api.NoOpTracer()
         )
 
+    @classmethod
+    def _create_disabled(cls) -> "Langfuse":
+        """Create a disabled no-op client without registering a resource manager."""
+        client = cls.__new__(cls)
+        client._base_url = "https://cloud.langfuse.com"
+        client._environment = cast(str, None)
+        client._release = None
+        client._project_id = None
+        client._tracing_enabled = False
+        client._resources = None
+        client._mask = None
+        client._otel_tracer = otel_trace_api.NoOpTracer()
+        return client
+
     @property
     def api(self) -> LangfuseAPI:
         """Synchronous client for the full Langfuse REST API (traces, observations, scores, datasets, prompts, ...).

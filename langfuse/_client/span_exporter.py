@@ -101,10 +101,12 @@ class LangfuseTransformingSpanExporter(SpanExporter):
         exporter: SpanExporter,
         media_manager: Optional[MediaManager],
         mask_otel_spans: Optional[MaskOtelSpansFunction],
+        close_exporter: bool = True,
     ) -> None:
         self._exporter = exporter
         self._media_manager = media_manager
         self._mask_otel_spans = mask_otel_spans
+        self._close_exporter = close_exporter
 
     def export(self, spans: Sequence[ReadableSpan]) -> SpanExportResult:
         span_attributes = [
@@ -139,7 +141,8 @@ class LangfuseTransformingSpanExporter(SpanExporter):
         return self._exporter.export(transformed_spans)
 
     def shutdown(self) -> None:
-        self._exporter.shutdown()
+        if self._close_exporter:
+            self._exporter.shutdown()
 
     def force_flush(self, timeout_millis: int = 30000) -> bool:
         return self._exporter.force_flush(timeout_millis=timeout_millis)
