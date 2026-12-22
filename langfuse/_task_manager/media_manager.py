@@ -1,7 +1,7 @@
 import os
 import time
 from queue import Empty, Full, Queue
-from typing import Any, Callable, Optional, TypeVar, cast
+from typing import Any, Callable, Dict, Optional, TypeVar, cast
 
 import httpx
 from typing_extensions import ParamSpec
@@ -201,8 +201,10 @@ class MediaManager:
 
                 return copied
 
-            # Google Gemini / Vertex inline data
-            if isinstance(data, dict):
+            # Google Gemini / Vertex inline data: handle inline_data/inlineData
+            # keys without skipping sibling keys in the same dict.
+            inline_data_overrides: Dict[str, Any] = {}
+            if isinstance(data, dict) and id(data) not in seen:
                 for inline_data_key in ("inline_data", "inlineData"):
                     inline_data = data.get(inline_data_key)
 
@@ -220,7 +222,8 @@ class MediaManager:
                         continue
 
                     if _is_langfuse_media_reference(inline_data["data"]):
-                        return data
+                        inline_data_overrides[inline_data_key] = inline_data
+                        continue
 
                     media = LangfuseMedia(
                         base64_data_uri=f"data:{content_type};base64,"
@@ -234,12 +237,9 @@ class MediaManager:
                         field=field,
                     )
 
-                    copied = data.copy()
                     copied_inline_data = inline_data.copy()
                     copied_inline_data["data"] = media
-                    copied[inline_data_key] = copied_inline_data
-
-                    return copied
+                    inline_data_overrides[inline_data_key] = copied_inline_data
 
             if isinstance(data, list):
                 if id(data) in seen:
@@ -260,7 +260,9 @@ class MediaManager:
 
                 try:
                     return {
-                        key: _process_data_recursively(value, level + 1)
+                        key: inline_data_overrides[key]
+                        if key in inline_data_overrides
+                        else _process_data_recursively(value, level + 1)
                         for key, value in data.items()
                     }
                 finally:
