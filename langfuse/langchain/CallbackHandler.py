@@ -621,8 +621,6 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
 
             self._attach_observation(run_id, span)
 
-            self.last_trace_id = self._runs[run_id].trace_id
-
         except Exception as e:
             if span is None:
                 self._restore_root_trace_context(
@@ -696,6 +694,7 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
 
         self._runs[run_id] = observation
         self._context_tokens[run_id] = token
+        self.last_trace_id = observation.trace_id
 
     def _detach_observation(
         self, run_id: UUID
@@ -1239,8 +1238,6 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
                         as_type="generation", **content
                     )  # type: ignore
             self._attach_observation(run_id, generation)
-
-            self.last_trace_id = self._runs[run_id].trace_id
 
         except Exception as e:
             langfuse_logger.exception(e)
