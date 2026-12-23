@@ -1,7 +1,7 @@
 import os
 import time
 from queue import Empty, Full, Queue
-from typing import Any, Callable, Optional, TypeVar, cast
+from typing import Any, Callable, Optional, TypeVar, Union, cast
 
 import httpx
 from typing_extensions import ParamSpec
@@ -30,6 +30,14 @@ def _is_langfuse_media_reference(value: Any) -> bool:
         and value.startswith("@@@langfuseMedia:")
         and value.endswith("@@@")
     )
+
+
+def _create_media(*, data: Union[str, bytes], content_type: Any) -> LangfuseMedia:
+    """Wrap the data of a media block, given as base64 string or as raw bytes."""
+    if isinstance(data, bytes):
+        return LangfuseMedia(content_bytes=data, content_type=content_type)
+
+    return LangfuseMedia(base64_data_uri=f"data:{content_type};base64,{data}")
 
 
 class MediaManager:
@@ -153,13 +161,13 @@ class MediaManager:
                 and "type" in data
                 and data["type"] == "base64"
                 and "media_type" in data
-                and "data" in data
+                and isinstance(data.get("data"), (str, bytes))
             ):
                 if _is_langfuse_media_reference(data["data"]):
                     return data
 
-                media = LangfuseMedia(
-                    base64_data_uri=f"data:{data['media_type']};base64," + data["data"],
+                media = _create_media(
+                    data=data["data"], content_type=data["media_type"]
                 )
 
                 self._process_media(
@@ -180,14 +188,12 @@ class MediaManager:
                 and "type" in data
                 and data["type"] == "media"
                 and "mime_type" in data
-                and "data" in data
+                and isinstance(data.get("data"), (str, bytes))
             ):
                 if _is_langfuse_media_reference(data["data"]):
                     return data
 
-                media = LangfuseMedia(
-                    base64_data_uri=f"data:{data['mime_type']};base64," + data["data"],
-                )
+                media = _create_media(data=data["data"], content_type=data["mime_type"])
 
                 self._process_media(
                     media=media,

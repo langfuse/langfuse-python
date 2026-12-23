@@ -282,6 +282,69 @@ def test_find_and_process_media_gemini_inline_data_non_string_data_passes_throug
     assert queue.empty()
 
 
+_BASE64_BLOCKS = [
+    pytest.param({"type": "base64", "media_type": "image/png"}, id="anthropic"),
+    pytest.param({"type": "media", "mime_type": "image/png"}, id="vertex"),
+]
+
+
+@pytest.mark.parametrize("block", _BASE64_BLOCKS)
+@pytest.mark.parametrize("data", [None, 123, {"raw": "data"}])
+def test_find_and_process_media_base64_block_non_string_data_passes_through(
+    block, data
+):
+    queue = Queue()
+    manager = MediaManager(
+        api_client=Mock(), httpx_client=Mock(), media_upload_queue=queue
+    )
+    payload = {**block, "data": data}
+
+    result = manager._find_and_process_media(
+        data=payload, trace_id="trace-id", observation_id=None, field="input"
+    )
+
+    assert result == payload
+    assert queue.empty()
+
+
+@pytest.mark.parametrize("block", _BASE64_BLOCKS)
+def test_find_and_process_media_base64_block_uploads_raw_bytes(block):
+    queue = Queue()
+    manager = MediaManager(
+        api_client=Mock(), httpx_client=Mock(), media_upload_queue=queue
+    )
+    payload = {**block, "data": b"image-bytes"}
+
+    result = manager._find_and_process_media(
+        data=payload, trace_id="trace-id", observation_id=None, field="input"
+    )
+
+    assert isinstance(result["data"], LangfuseMedia)
+    assert payload["data"] == b"image-bytes"
+    job = queue.get_nowait()
+    assert job["content_bytes"] == b"image-bytes"
+    assert job["content_type"] == "image/png"
+
+
+@pytest.mark.parametrize("block", _BASE64_BLOCKS)
+def test_find_and_process_media_base64_block_uploads_langfuse_media(block):
+    queue = Queue()
+    manager = MediaManager(
+        api_client=Mock(), httpx_client=Mock(), media_upload_queue=queue
+    )
+    media = LangfuseMedia(content_bytes=b"image-bytes", content_type="image/png")
+
+    result = manager._find_and_process_media(
+        data={**block, "data": media},
+        trace_id="trace-id",
+        observation_id=None,
+        field="input",
+    )
+
+    assert result["data"] is media
+    assert queue.qsize() == 1
+
+
 @pytest.mark.parametrize("status_code", [429, 503])
 def test_media_api_calls_do_not_multiply_client_retries(monkeypatch, status_code):
     monkeypatch.setattr(time, "sleep", lambda _seconds: None)
