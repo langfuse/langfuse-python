@@ -15,6 +15,14 @@ class ScimUser(UniversalBaseModel):
     schemas: typing.List[str]
     id: str
     user_name: typing_extensions.Annotated[str, FieldMetadata(alias="userName")]
+    display_name: typing_extensions.Annotated[
+        typing.Optional[str], FieldMetadata(alias="displayName")
+    ] = None
+    active: bool = pydantic.Field()
+    """
+    Always true for a returned organization member, false only in the response to a request that deactivated the user
+    """
+
     name: ScimName
     emails: typing.List[ScimEmail]
     meta: UserMeta

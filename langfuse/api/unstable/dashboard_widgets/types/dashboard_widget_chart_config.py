@@ -6,8 +6,10 @@ import pydantic
 import typing_extensions
 from ....core.pydantic_utilities import UniversalBaseModel
 from ....core.serialization import FieldMetadata
+from .dashboard_widget_chart_threshold import DashboardWidgetChartThreshold
 from .dashboard_widget_chart_type import DashboardWidgetChartType
 from .dashboard_widget_default_sort import DashboardWidgetDefaultSort
+from .dashboard_widget_y_scale import DashboardWidgetYScale
 
 
 class DashboardWidgetChartConfig(UniversalBaseModel):
@@ -18,6 +20,12 @@ class DashboardWidgetChartConfig(UniversalBaseModel):
     `row_limit` applies to total-value charts and pivot tables.
     `bins` applies to histograms.
     `defaultSort` applies to pivot tables.
+    `thresholds` applies to number tiles. Each entry is a chart threshold:
+    a raw metric value, an operator, a Tailwind palette colour, and an
+    optional label. A strict operator leaves an equal value in the less
+    severe band. Missing measurements stay neutral.
+    `yScale` applies to line, area, and vertical bar charts. Absent means
+    linear. Log draws a symmetric log axis so wide ranges stay readable.
     """
 
     type: DashboardWidgetChartType
@@ -26,6 +34,10 @@ class DashboardWidgetChartConfig(UniversalBaseModel):
     bins: typing.Optional[int] = None
     default_sort: typing_extensions.Annotated[
         typing.Optional[DashboardWidgetDefaultSort], FieldMetadata(alias="defaultSort")
+    ] = None
+    thresholds: typing.Optional[typing.List[DashboardWidgetChartThreshold]] = None
+    y_scale: typing_extensions.Annotated[
+        typing.Optional[DashboardWidgetYScale], FieldMetadata(alias="yScale")
     ] = None
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(
