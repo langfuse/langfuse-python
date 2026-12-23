@@ -10,7 +10,7 @@ from ....core.serialization import FieldMetadata
 
 class TopicStatusCounts(UniversalBaseModel):
     """
-    Traces in the window by their current result for one facet.
+    Traces in the window by their current result for one map and facet.
     """
 
     assigned: int
@@ -21,6 +21,10 @@ class TopicStatusCounts(UniversalBaseModel):
     ]
     insufficient_input: typing_extensions.Annotated[
         int, FieldMetadata(alias="insufficientInput")
+    ]
+    empty_input: typing_extensions.Annotated[int, FieldMetadata(alias="emptyInput")]
+    input_too_large: typing_extensions.Annotated[
+        int, FieldMetadata(alias="inputTooLarge")
     ]
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(

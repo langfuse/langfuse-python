@@ -6,7 +6,6 @@ import pydantic
 import typing_extensions
 from ....core.pydantic_utilities import UniversalBaseModel
 from ....core.serialization import FieldMetadata
-from .topic_facet_published_run import TopicFacetPublishedRun
 
 
 class TopicFacet(UniversalBaseModel):
@@ -16,7 +15,14 @@ class TopicFacet(UniversalBaseModel):
     is_built_in: typing_extensions.Annotated[bool, FieldMetadata(alias="isBuiltIn")]
     active: bool = pydantic.Field()
     """
-    Whether the facet is attached to the project's Topics rule. True for all facets if the project has no rule.
+    Whether a live map runs the facet.
+    """
+
+    live_map_ids: typing_extensions.Annotated[
+        typing.List[str], FieldMetadata(alias="liveMapIds")
+    ] = pydantic.Field()
+    """
+    Prefixed ids (`live_<id>`) of the live maps that include this facet.
     """
 
     version: int = pydantic.Field()
@@ -27,13 +33,6 @@ class TopicFacet(UniversalBaseModel):
     prompt: str = pydantic.Field()
     """
     Prompt of the latest facet version.
-    """
-
-    published_run: typing_extensions.Annotated[
-        typing.Optional[TopicFacetPublishedRun], FieldMetadata(alias="publishedRun")
-    ] = pydantic.Field(default=None)
-    """
-    The run that produced the facet's current map. Null before the first map.
     """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(
