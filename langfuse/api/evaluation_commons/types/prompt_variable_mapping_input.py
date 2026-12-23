@@ -11,7 +11,7 @@ from .prompt_variable_mapping_source import PromptVariableMappingSource
 
 class PromptVariableMappingInput(UniversalBaseModel):
     """
-    Connects one prompt variable to data from an observation or experiment.
+    Connects one prompt variable to data from an observation or trace.
 
     Manual mappings are used for `llm_as_judge` evaluators. `code` evaluators use a fixed runtime mapping managed by Langfuse.
 
@@ -50,7 +50,7 @@ class PromptVariableMappingInput(UniversalBaseModel):
     """
     Source field that should populate the prompt variable.
     
-    Available sources are `input`, `output`, `metadata`, `tool_calls`, `expected_output`, and `experiment_item_metadata`.
+    Available sources are `input`, `output`, `metadata`, `tool_calls`, `expected_output`, and `experiment_item_metadata` for observation rules, and `threads` for trace rules.
     """
 
     json_path: typing_extensions.Annotated[
@@ -62,7 +62,8 @@ class PromptVariableMappingInput(UniversalBaseModel):
     Requirements:
     - Must start with `$`
     - Must be a syntactically valid JSONPath expression
-    - Most useful with `source=metadata`
+    - Must not use negative indices such as `$[-1]`; use a slice such as `$[-1:]`
+    - Most useful with `source=metadata` or `source=threads`
     """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(
