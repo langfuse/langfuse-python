@@ -187,10 +187,32 @@ class BasePromptClient(ABC):
         # True = “this { belongs to JSON”, False = normal “{”,
         # None = an existing “{{” that was left untouched
         stack: List[Optional[bool]] = []
+        # len(stack) at the opening quote while inside a double-quoted JSON
+        # string, otherwise None
+        string_depth: Optional[int] = None
         i, n = 0, len(text)
 
         while i < n:
             ch = text[i]
+
+            # ---------- JSON strings ----------
+            if string_depth is None:
+                if ch == '"' and stack and stack[-1]:
+                    string_depth = len(stack)
+            elif ch == "\\" and i + 1 < n and text[i + 1] in {'"', "\\"}:
+                out.append(text[i : i + 2])
+                i += 2
+                continue
+            elif ch in {'"', "\n"}:
+                # a raw newline can't be part of a JSON string, so an unpaired
+                # quote only affects its own line
+                del stack[string_depth:]
+                string_depth = None
+            elif ch == "}" and len(stack) == string_depth:
+                # closes nothing that was opened in this string: literal text
+                out.append("}}")
+                i += 1
+                continue
 
             # ---------- opening brace ----------
             if ch == "{":

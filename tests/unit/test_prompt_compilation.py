@@ -947,6 +947,9 @@ def test_tool_calls_preservation_in_message_placeholder():
         ),
         ('{"a": {"b": 1}} for {{x}}', {"x": "y"}, '{"a": {"b": 1}} for y'),
         ('{"name": "{{name}}"}', {"name": "Ann"}, '{"name": "Ann"}'),
+        # closing braces inside a JSON string are text, not closers
+        ('{"a": "x }} y", "b": {"c": 1}}', {}, '{"a": "x }} y", "b": {"c": 1}}'),
+        (r'{"a": "say \"}}\" {{x}}"}', {"x": "y"}, r'{"a": "say \"}}\" y"}'),
     ],
 )
 def test_langchain_prompt_keeps_closing_braces_of_compact_nested_json(
