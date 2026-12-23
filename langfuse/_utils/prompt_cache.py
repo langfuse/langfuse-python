@@ -5,7 +5,7 @@ import os
 from datetime import datetime
 from queue import Queue
 from threading import RLock, Thread
-from typing import Callable, Dict, List, Optional, Set
+from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from langfuse._client.environment_variables import (
     LANGFUSE_PROMPT_CACHE_DEFAULT_TTL_SECONDS,
@@ -153,6 +153,8 @@ class PromptCacheTaskManager(object):
 class PromptCache:
     _cache: Dict[str, PromptCacheItem]
     _lock: RLock
+    _clear_count: int
+    _invalidation_counts: Dict[str, int]
 
     _task_manager: PromptCacheTaskManager
     """Task manager for refreshing cache"""
@@ -162,12 +164,50 @@ class PromptCache:
     ):
         self._cache = {}
         self._lock = RLock()
+        self._clear_count = 0
+        self._invalidation_counts = {}
         self._task_manager = PromptCacheTaskManager(threads=max_prompt_refresh_workers)
         logger.debug("Prompt cache initialized.")
 
     def get(self, key: str) -> Optional[PromptCacheItem]:
         with self._lock:
             return self._cache.get(key, None)
+
+    def get_generation(self, prompt_name: str) -> Tuple[int, int]:
+        """Return a token that changes when the prompt is invalidated or the cache is cleared.
+
+        Take it before fetching a prompt and pass it to `set_if_current` or
+        `delete_if_current`, so that a response requested before an invalidation
+        cannot change the cache after it.
+        """
+        with self._lock:
+            return self._clear_count, self._invalidation_counts.get(prompt_name, 0)
+
+    def set_if_current(
+        self,
+        key: str,
+        value: PromptClient,
+        ttl_seconds: Optional[int],
+        *,
+        prompt_name: str,
+        generation: Tuple[int, int],
+    ) -> None:
+        with self._lock:
+            if self.get_generation(prompt_name) != generation:
+                logger.debug(
+                    "Not caching prompt for key: %s because it was invalidated during the fetch.",
+                    key,
+                )
+                return
+
+            self.set(key, value, ttl_seconds)
+
+    def delete_if_current(
+        self, key: str, *, prompt_name: str, generation: Tuple[int, int]
+    ) -> None:
+        with self._lock:
+            if self.get_generation(prompt_name) == generation:
+                self.delete(key)
 
     def set(self, key: str, value: PromptClient, ttl_seconds: Optional[int]) -> None:
         if ttl_seconds is None:
@@ -186,6 +226,10 @@ class PromptCache:
             for key in list(self._cache):
                 if key.startswith(prompt_name):
                     del self._cache[key]
+
+            self._invalidation_counts[prompt_name] = (
+                self._invalidation_counts.get(prompt_name, 0) + 1
+            )
 
     def add_refresh_prompt_task(self, key: str, fetch_func: Callable[[], None]) -> None:
         logger.debug("Submitting refresh task for key: %s", key)
@@ -216,6 +260,8 @@ class PromptCache:
         """Clear the entire prompt cache, removing all cached prompts."""
         with self._lock:
             self._cache.clear()
+            self._clear_count += 1
+            self._invalidation_counts.clear()
 
     @staticmethod
     def generate_cache_key(

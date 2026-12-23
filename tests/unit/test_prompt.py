@@ -1,5 +1,6 @@
 import random
 import time
+from threading import Event, Thread
 from unittest.mock import Mock, patch
 
 import httpx
@@ -760,6 +761,166 @@ def test_get_fresh_prompt_when_version_changes(langfuse: Langfuse):
     result_call_2 = langfuse.get_prompt(prompt_name, version=2)
     assert mock_server_call.call_count == 2
     assert result_call_2 == version_changed_prompt_client
+
+
+class _HeldPromptApi:
+    """Prompt API whose next read takes its response now but returns it on release."""
+
+    def __init__(self, langfuse: Langfuse, name: str) -> None:
+        self.name = name
+        self.version = 1
+        self.missing = False
+        self.hold_next = False
+        self.held = Event()
+        self.release = Event()
+        langfuse.api.prompts.get.side_effect = self._get
+
+    def _get(self, *_args: object, **_kwargs: object) -> Prompt_Text:
+        missing = self.missing
+        prompt = Prompt_Text(
+            name=self.name,
+            version=self.version,
+            prompt=f"v{self.version}",
+            labels=["production"],
+            type="text",
+            config={},
+            tags=[],
+        )
+
+        if self.hold_next:
+            self.hold_next = False
+            self.held.set()
+            assert self.release.wait(5)
+
+        if missing:
+            raise NotFoundError({"message": "Prompt not found"})
+
+        return prompt
+
+
+def _publish_v2_with_update(langfuse: Langfuse, api: _HeldPromptApi) -> None:
+    api.version = 2
+    langfuse.update_prompt(name=api.name, version=2, new_labels=["production"])
+
+
+def _publish_v2_with_create(langfuse: Langfuse, api: _HeldPromptApi) -> None:
+    api.version = 2
+    langfuse.api.prompts.create.return_value = Prompt_Text(
+        name=api.name,
+        version=2,
+        prompt="v2",
+        labels=["production"],
+        type="text",
+        config={},
+        tags=[],
+    )
+    langfuse.create_prompt(name=api.name, prompt="v2", labels=["production"])
+
+
+def _publish_v2_and_clear(langfuse: Langfuse, api: _HeldPromptApi) -> None:
+    api.version = 2
+    langfuse.clear_prompt_cache()
+
+
+publish_v2 = pytest.mark.parametrize(
+    "publish",
+    [_publish_v2_with_update, _publish_v2_with_create, _publish_v2_and_clear],
+)
+
+
+@publish_v2
+@pytest.mark.parametrize("read_before_release", [True, False])
+def test_late_first_fetch_does_not_restore_invalidated_prompt(
+    langfuse: Langfuse, publish, read_before_release: bool
+) -> None:
+    api = _HeldPromptApi(langfuse, "late_first_fetch")
+    api.hold_next = True
+    late_results: list = []
+    reader = Thread(target=lambda: late_results.append(langfuse.get_prompt(api.name)))
+    reader.start()
+    assert api.held.wait(5)
+
+    publish(langfuse, api)
+    if read_before_release:
+        assert langfuse.get_prompt(api.name).version == 2
+
+    api.release.set()
+    reader.join(5)
+
+    # The caller that was already waiting still gets the response it asked for.
+    assert [prompt.version for prompt in late_results] == [1]
+    assert langfuse.get_prompt(api.name).version == 2
+
+
+@publish_v2
+@patch.object(PromptCacheItem, "get_epoch_seconds")
+def test_late_background_refresh_does_not_restore_invalidated_prompt(
+    mock_time, langfuse: Langfuse, publish
+) -> None:
+    mock_time.return_value = 0
+    api = _HeldPromptApi(langfuse, "late_background_refresh")
+    assert langfuse.get_prompt(api.name).version == 1
+
+    mock_time.return_value = DEFAULT_PROMPT_CACHE_TTL_SECONDS + 1
+    api.hold_next = True
+    assert langfuse.get_prompt(api.name).version == 1
+    assert api.held.wait(5)
+
+    publish(langfuse, api)
+    assert langfuse.get_prompt(api.name).version == 2
+
+    api.release.set()
+    wait_for_prompt_refresh(langfuse)
+
+    assert langfuse.get_prompt(api.name).version == 2
+
+
+def test_late_not_found_does_not_evict_prompt_created_during_fetch(
+    langfuse: Langfuse,
+) -> None:
+    api = _HeldPromptApi(langfuse, "late_not_found")
+    api.missing = True
+    api.hold_next = True
+    errors: list = []
+
+    def read() -> None:
+        try:
+            langfuse.get_prompt(api.name)
+        except NotFoundError as error:
+            errors.append(error)
+
+    reader = Thread(target=read)
+    reader.start()
+    assert api.held.wait(5)
+
+    api.missing = False
+    _publish_v2_with_create(langfuse, api)
+    assert langfuse.get_prompt(api.name).version == 2
+    calls_before_release = langfuse.api.prompts.get.call_count
+
+    api.release.set()
+    reader.join(5)
+
+    assert len(errors) == 1
+    assert langfuse.get_prompt(api.name).version == 2
+    assert langfuse.api.prompts.get.call_count == calls_before_release
+
+
+def test_fetch_is_cached_when_another_prompt_is_invalidated(
+    langfuse: Langfuse,
+) -> None:
+    api = _HeldPromptApi(langfuse, "unrelated")
+    api.hold_next = True
+    reader = Thread(target=lambda: langfuse.get_prompt(api.name))
+    reader.start()
+    assert api.held.wait(5)
+
+    langfuse.update_prompt(name="other", version=2, new_labels=["production"])
+    api.release.set()
+    reader.join(5)
+
+    assert langfuse.get_prompt(api.name).version == 1
+    assert langfuse.api.prompts.get.call_count == 1
 
 
 def _api_over_transport(handler) -> LangfuseAPI:
