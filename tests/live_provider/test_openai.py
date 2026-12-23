@@ -104,6 +104,7 @@ def test_openai_chat_completion_stream(openai):
         temperature=0,
         metadata={"someKey": "someResponse"},
         stream=True,
+        stream_options={"include_usage": True},
     )
 
     assert iter(completion)
@@ -159,6 +160,7 @@ def test_openai_chat_completion_stream_with_next_iteration(openai):
         temperature=0,
         metadata={"someKey": "someResponse"},
         stream=True,
+        stream_options={"include_usage": True},
     )
 
     assert iter(completion)
@@ -664,6 +666,7 @@ async def test_async_chat_stream(openai):
         model="gpt-4o-mini",
         name=generation_name,
         stream=True,
+        stream_options={"include_usage": True},
     )
 
     async for c in completion:
@@ -711,6 +714,7 @@ async def test_async_chat_stream_with_anext(openai):
         model="gpt-4o-mini",
         name=generation_name,
         stream=True,
+        stream_options={"include_usage": True},
     )
 
     result = ""
@@ -1100,6 +1104,7 @@ async def test_close_async_stream(openai):
         model="gpt-4o-mini",
         name=generation_name,
         stream=True,
+        stream_options={"include_usage": True},
     )
 
     async for token in stream:
@@ -1449,9 +1454,9 @@ def test_response_api_reasoning(openai):
 
     client.responses.create(
         name=generation_name,
-        model="gpt-5-nano",
+        model="gpt-6-luna",
         input="How much wood would a woodchuck chuck?",
-        reasoning={"effort": "minimal"},
+        reasoning={"effort": "low"},
     )
     langfuse.flush()
 
@@ -1462,7 +1467,7 @@ def test_response_api_reasoning(openai):
     assert generationData.name == generation_name
     assert generation[0].input == "How much wood would a woodchuck chuck?"
     assert generationData.type == "GENERATION"
-    assert "gpt-5-nano" in generationData.model
+    assert "gpt-6-luna" in generationData.model
     assert generationData.start_time is not None
     assert generationData.end_time is not None
     assert generationData.start_time < generationData.end_time

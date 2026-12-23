@@ -15,11 +15,14 @@ from hashlib import sha256
 from time import time_ns
 from typing import (
     Any,
+    AsyncIterator,
     Callable,
     Dict,
+    Iterator,
     List,
     Literal,
     Optional,
+    Sequence,
     Tuple,
     Type,
     Union,
@@ -27,7 +30,6 @@ from typing import (
     overload,
 )
 
-import backoff
 import httpx
 from opentelemetry import context as otel_context_api
 from opentelemetry import trace as otel_trace_api
@@ -40,6 +42,7 @@ from opentelemetry.util._decorator import (
 )
 from packaging.version import Version
 
+from langfuse._client import pagination
 from langfuse._client.attributes import (
     LangfuseOtelSpanAttributes,
     _serialize,
@@ -94,6 +97,7 @@ from langfuse._utils import _get_timestamp, json_path
 from langfuse._utils.environment import get_common_release_envs
 from langfuse._utils.parse_error import handle_fern_exception
 from langfuse._utils.prompt_cache import PromptCache
+from langfuse._utils.retry import call_with_retries
 from langfuse.api import (
     AsyncLangfuseAPI,
     CreateChatPromptRequest,
@@ -107,9 +111,12 @@ from langfuse.api import (
     LangfuseAPI,
     MapValue,
     NotFoundError,
+    ObservationLevel,
+    ObservationsV2Response,
     Prompt_Chat,
     Prompt_Text,
 )
+from langfuse.api.core import RequestOptions
 from langfuse.api.core.datetime_utils import serialize_datetime
 from langfuse.batch_evaluation import (
     BatchEvaluationResult,
@@ -144,7 +151,6 @@ from langfuse.types import (
     MaskFunction,
     MaskOtelSpansFunction,
     ScoreDataType,
-    SkillReference,
     SkillsConfig,
     SpanLevel,
     TraceContext,
@@ -341,7 +347,7 @@ class Langfuse:
             or os.environ.get(LANGFUSE_BASE_URL)
             or host
             or os.environ.get(LANGFUSE_HOST, "https://cloud.langfuse.com")
-        )
+        ).rstrip("/")
         self._environment = environment or cast(
             str, os.environ.get(LANGFUSE_TRACING_ENVIRONMENT)
         )
@@ -456,11 +462,15 @@ class Langfuse:
           user, session, tags and input/output are on its root observation. Read
           scores with `api.scores.get_many` and experiments with `api.experiments`.
 
+        - **Page through observations with `iter_observation_pages`.** Pages can be
+          short or empty before the end, and a request can take up to 45 seconds.
+          `iter_observation_pages` / `aiter_observation_pages` follow `meta.cursor`
+          until it is absent and raise the per-request timeout accordingly.
+
         - For large-scale aggregation (usage/cost by model, user, etc.), prefer the
         v2 Metrics API (`api.metrics.metrics(...)`) over paginating row-level data.
 
-
-        See also: `async_api`,
+        See also: `async_api`, `iter_observation_pages`,
         https://langfuse.com/docs/api-and-data-platform/features/query-via-sdk
         (ingestion lag: #ingestion-lag),
         https://langfuse.com/docs/api-and-data-platform/features/observations-api,
@@ -492,6 +502,164 @@ class Langfuse:
 
         self._resources.async_api = value
 
+    def iter_observation_pages(
+        self,
+        *,
+        limit: int = 50,
+        cursor: Optional[str] = None,
+        max_items: Optional[int] = None,
+        fields: Optional[str] = None,
+        expand_metadata: Optional[str] = None,
+        name: Optional[str] = None,
+        user_id: Optional[str] = None,
+        session_id: Optional[str] = None,
+        type: Optional[str] = None,
+        trace_id: Optional[str] = None,
+        level: Optional[ObservationLevel] = None,
+        parent_observation_id: Optional[str] = None,
+        is_root_observation: Optional[bool] = None,
+        environment: Optional[Union[str, Sequence[str]]] = None,
+        from_start_time: Optional[datetime] = None,
+        to_start_time: Optional[datetime] = None,
+        version: Optional[str] = None,
+        filter: Optional[str] = None,
+        request_options: Optional[RequestOptions] = None,
+    ) -> Iterator[ObservationsV2Response]:
+        """Yield pages of `GET /api/public/v2/observations` until the server returns no cursor.
+
+        A page can be short or empty while more data remains, so only a missing
+        `meta.cursor` ends the iteration. Every page is yielded, including empty
+        ones. To resume later, save `page.meta.cursor` after processing a page and
+        pass it back as `cursor` with the same other arguments.
+
+        Args:
+            limit: Rows per request, at most 1000.
+            cursor: Cursor to resume from.
+            max_items: Stop after this many rows. The last request asks only for the
+                remaining rows, so the last page's cursor resumes right after them.
+            fields: Comma-separated field groups to include, e.g. `"basic,usage,model"`.
+                Defaults to `core` and `basic` on the server.
+            expand_metadata: Comma-separated metadata keys to return non-truncated.
+            name: Filter by observation name.
+            user_id: Filter by user ID.
+            session_id: Filter by session ID.
+            type: Filter by observation type, e.g. `"GENERATION"`.
+            trace_id: Filter by trace ID.
+            level: Filter by level, e.g. `"ERROR"`.
+            parent_observation_id: Filter by the physical parent observation ID.
+            is_root_observation: Filter by whether an observation is a logical root.
+            environment: Filter by one or more environments.
+            from_start_time: Only observations starting at or after this datetime.
+            to_start_time: Only observations starting before this datetime.
+            version: Filter by version.
+            filter: JSON array of filter conditions. Takes precedence over the
+                individual filter arguments; see `api.observations.get_many`.
+            request_options: Passed to every request. `timeout_in_seconds` defaults
+                to 60 because the server may scan for up to 45 s per request.
+
+        Errors propagate and end the iteration. A 422 means the server hit a resource
+        limit, usually its time budget; the same request tends to fail again, so
+        narrow the time range or add filters instead of retrying it unchanged.
+
+        Without a lower time bound the server searches back only to 2020-01-01. A
+        `startTime` condition in `filter` makes the server ignore `from_start_time`
+        and `to_start_time`, so put both bounds in `filter`. Rows are not
+        deduplicated; dedupe by `id` if you need unique observations.
+
+        Example:
+            ```python
+            from datetime import datetime, timedelta, timezone
+
+            from langfuse import get_client
+
+            langfuse = get_client()
+            since = datetime.now(timezone.utc) - timedelta(days=7)
+
+            for page in langfuse.iter_observation_pages(
+                trace_id="abc123", from_start_time=since, limit=1000
+            ):
+                for observation in page.data:
+                    print(observation.id, observation.name)
+            ```
+        """
+        return pagination.iter_observation_pages(
+            self.api,
+            limit=limit,
+            cursor=cursor,
+            max_items=max_items,
+            request_options=request_options,
+            fields=fields,
+            expand_metadata=expand_metadata,
+            name=name,
+            user_id=user_id,
+            session_id=session_id,
+            type=type,
+            trace_id=trace_id,
+            level=level,
+            parent_observation_id=parent_observation_id,
+            is_root_observation=is_root_observation,
+            environment=environment,
+            from_start_time=from_start_time,
+            to_start_time=to_start_time,
+            version=version,
+            filter=filter,
+        )
+
+    def aiter_observation_pages(
+        self,
+        *,
+        limit: int = 50,
+        cursor: Optional[str] = None,
+        max_items: Optional[int] = None,
+        fields: Optional[str] = None,
+        expand_metadata: Optional[str] = None,
+        name: Optional[str] = None,
+        user_id: Optional[str] = None,
+        session_id: Optional[str] = None,
+        type: Optional[str] = None,
+        trace_id: Optional[str] = None,
+        level: Optional[ObservationLevel] = None,
+        parent_observation_id: Optional[str] = None,
+        is_root_observation: Optional[bool] = None,
+        environment: Optional[Union[str, Sequence[str]]] = None,
+        from_start_time: Optional[datetime] = None,
+        to_start_time: Optional[datetime] = None,
+        version: Optional[str] = None,
+        filter: Optional[str] = None,
+        request_options: Optional[RequestOptions] = None,
+    ) -> AsyncIterator[ObservationsV2Response]:
+        """Async version of `iter_observation_pages`, using `async_api`.
+
+        Example:
+            ```python
+            async for page in langfuse.aiter_observation_pages(trace_id="abc123"):
+                for observation in page.data:
+                    print(observation.id, observation.name)
+            ```
+        """
+        return pagination.aiter_observation_pages(
+            self.async_api,
+            limit=limit,
+            cursor=cursor,
+            max_items=max_items,
+            request_options=request_options,
+            fields=fields,
+            expand_metadata=expand_metadata,
+            name=name,
+            user_id=user_id,
+            session_id=session_id,
+            type=type,
+            trace_id=trace_id,
+            level=level,
+            parent_observation_id=parent_observation_id,
+            is_root_observation=is_root_observation,
+            environment=environment,
+            from_start_time=from_start_time,
+            to_start_time=to_start_time,
+            version=version,
+            filter=filter,
+        )
+
     @overload
     def start_observation(
         self,
@@ -502,7 +670,6 @@ class Langfuse:
         input: Optional[Any] = None,
         output: Optional[Any] = None,
         metadata: Optional[Any] = None,
-        available_skills: Optional[list[SkillReference]] = None,
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
@@ -524,7 +691,6 @@ class Langfuse:
         input: Optional[Any] = None,
         output: Optional[Any] = None,
         metadata: Optional[Any] = None,
-        available_skills: Optional[list[SkillReference]] = None,
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
@@ -540,7 +706,6 @@ class Langfuse:
         input: Optional[Any] = None,
         output: Optional[Any] = None,
         metadata: Optional[Any] = None,
-        available_skills: Optional[list[SkillReference]] = None,
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
@@ -556,7 +721,6 @@ class Langfuse:
         input: Optional[Any] = None,
         output: Optional[Any] = None,
         metadata: Optional[Any] = None,
-        available_skills: Optional[list[SkillReference]] = None,
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
@@ -572,7 +736,6 @@ class Langfuse:
         input: Optional[Any] = None,
         output: Optional[Any] = None,
         metadata: Optional[Any] = None,
-        available_skills: Optional[list[SkillReference]] = None,
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
@@ -588,7 +751,6 @@ class Langfuse:
         input: Optional[Any] = None,
         output: Optional[Any] = None,
         metadata: Optional[Any] = None,
-        available_skills: Optional[list[SkillReference]] = None,
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
@@ -604,7 +766,6 @@ class Langfuse:
         input: Optional[Any] = None,
         output: Optional[Any] = None,
         metadata: Optional[Any] = None,
-        available_skills: Optional[list[SkillReference]] = None,
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
@@ -620,7 +781,6 @@ class Langfuse:
         input: Optional[Any] = None,
         output: Optional[Any] = None,
         metadata: Optional[Any] = None,
-        available_skills: Optional[list[SkillReference]] = None,
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
@@ -642,7 +802,6 @@ class Langfuse:
         input: Optional[Any] = None,
         output: Optional[Any] = None,
         metadata: Optional[Any] = None,
-        available_skills: Optional[list[SkillReference]] = None,
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
@@ -657,7 +816,6 @@ class Langfuse:
         input: Optional[Any] = None,
         output: Optional[Any] = None,
         metadata: Optional[Any] = None,
-        available_skills: Optional[list[SkillReference]] = None,
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
@@ -690,7 +848,6 @@ class Langfuse:
             input: Input data for the operation
             output: Output data from the operation
             metadata: Additional metadata to associate with the observation
-            available_skills: Skills available to this observation.
             version: Version identifier for the code or component
             level: Importance level of the observation
             status_message: Optional status message for the observation
@@ -729,7 +886,6 @@ class Langfuse:
                         input=input,
                         output=output,
                         metadata=metadata,
-                        available_skills=available_skills,
                         version=version,
                         level=level,
                         status_message=status_message,
@@ -749,7 +905,6 @@ class Langfuse:
             input=input,
             output=output,
             metadata=metadata,
-            available_skills=available_skills,
             version=version,
             level=level,
             status_message=status_message,
@@ -769,7 +924,6 @@ class Langfuse:
         input: Optional[Any] = None,
         output: Optional[Any] = None,
         metadata: Optional[Any] = None,
-        available_skills: Optional[list[SkillReference]] = None,
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
@@ -803,7 +957,6 @@ class Langfuse:
                 input=input,
                 output=output,
                 metadata=metadata,
-                available_skills=available_skills,
                 version=version,
                 level=level,
                 status_message=status_message,
@@ -827,7 +980,6 @@ class Langfuse:
                 input=input,
                 output=output,
                 metadata=metadata,
-                available_skills=available_skills,
                 version=version,
                 level=level,
                 status_message=status_message,
@@ -846,7 +998,6 @@ class Langfuse:
         input: Optional[Any] = None,
         output: Optional[Any] = None,
         metadata: Optional[Any] = None,
-        available_skills: Optional[list[SkillReference]] = None,
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
@@ -869,7 +1020,6 @@ class Langfuse:
         input: Optional[Any] = None,
         output: Optional[Any] = None,
         metadata: Optional[Any] = None,
-        available_skills: Optional[list[SkillReference]] = None,
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
@@ -886,7 +1036,6 @@ class Langfuse:
         input: Optional[Any] = None,
         output: Optional[Any] = None,
         metadata: Optional[Any] = None,
-        available_skills: Optional[list[SkillReference]] = None,
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
@@ -903,7 +1052,6 @@ class Langfuse:
         input: Optional[Any] = None,
         output: Optional[Any] = None,
         metadata: Optional[Any] = None,
-        available_skills: Optional[list[SkillReference]] = None,
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
@@ -920,7 +1068,6 @@ class Langfuse:
         input: Optional[Any] = None,
         output: Optional[Any] = None,
         metadata: Optional[Any] = None,
-        available_skills: Optional[list[SkillReference]] = None,
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
@@ -937,7 +1084,6 @@ class Langfuse:
         input: Optional[Any] = None,
         output: Optional[Any] = None,
         metadata: Optional[Any] = None,
-        available_skills: Optional[list[SkillReference]] = None,
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
@@ -954,7 +1100,6 @@ class Langfuse:
         input: Optional[Any] = None,
         output: Optional[Any] = None,
         metadata: Optional[Any] = None,
-        available_skills: Optional[list[SkillReference]] = None,
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
@@ -971,7 +1116,6 @@ class Langfuse:
         input: Optional[Any] = None,
         output: Optional[Any] = None,
         metadata: Optional[Any] = None,
-        available_skills: Optional[list[SkillReference]] = None,
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
@@ -994,7 +1138,6 @@ class Langfuse:
         input: Optional[Any] = None,
         output: Optional[Any] = None,
         metadata: Optional[Any] = None,
-        available_skills: Optional[list[SkillReference]] = None,
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
@@ -1010,7 +1153,6 @@ class Langfuse:
         input: Optional[Any] = None,
         output: Optional[Any] = None,
         metadata: Optional[Any] = None,
-        available_skills: Optional[list[SkillReference]] = None,
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
@@ -1047,7 +1189,6 @@ class Langfuse:
             input: Input data for the operation (can be any JSON-serializable object)
             output: Output data from the operation (can be any JSON-serializable object)
             metadata: Additional metadata to associate with the observation
-            available_skills: Skills available to this observation.
             version: Version identifier for the code or component
             level: Importance level of the observation (info, warning, error)
             status_message: Optional status message for the observation
@@ -1118,7 +1259,6 @@ class Langfuse:
                             input=input,
                             output=output,
                             metadata=metadata,
-                            available_skills=available_skills,
                             version=version,
                             level=level,
                             status_message=status_message,
@@ -1143,7 +1283,6 @@ class Langfuse:
                     input=input,
                     output=output,
                     metadata=metadata,
-                    available_skills=available_skills,
                     version=version,
                     level=level,
                     status_message=status_message,
@@ -1185,7 +1324,6 @@ class Langfuse:
                             input=input,
                             output=output,
                             metadata=metadata,
-                            available_skills=available_skills,
                             version=version,
                             level=level,
                             status_message=status_message,
@@ -1209,7 +1347,6 @@ class Langfuse:
                     input=input,
                     output=output,
                     metadata=metadata,
-                    available_skills=available_skills,
                     version=version,
                     level=level,
                     status_message=status_message,
@@ -1227,7 +1364,6 @@ class Langfuse:
             input=input,
             output=output,
             metadata=metadata,
-            available_skills=available_skills,
             version=version,
             level=level,
             status_message=status_message,
@@ -1301,7 +1437,6 @@ class Langfuse:
         input: Optional[Any] = None,
         output: Optional[Any] = None,
         metadata: Optional[Any] = None,
-        available_skills: Optional[list[SkillReference]] = None,
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
@@ -1322,7 +1457,6 @@ class Langfuse:
                 input=input,
                 output=output,
                 metadata=metadata,
-                available_skills=available_skills,
                 version=version,
                 level=level,
                 status_message=status_message,
@@ -1351,7 +1485,6 @@ class Langfuse:
         input: Optional[Any] = None,
         output: Optional[Any] = None,
         metadata: Optional[Any] = None,
-        available_skills: Optional[list[SkillReference]] = None,
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
@@ -1388,7 +1521,6 @@ class Langfuse:
                     "input": input,
                     "output": output,
                     "metadata": metadata,
-                    "available_skills": available_skills,
                     "version": version,
                     "level": level,
                     "status_message": status_message,
@@ -1435,7 +1567,6 @@ class Langfuse:
         input: Optional[Any] = None,
         output: Optional[Any] = None,
         metadata: Optional[Any] = None,
-        available_skills: Optional[list[SkillReference]] = None,
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
@@ -1457,7 +1588,6 @@ class Langfuse:
             input: Updated input data for the model
             output: Output from the model (e.g., completions)
             metadata: Additional metadata to associate with the generation
-            available_skills: Skills available to this observation.
             version: Version identifier for the model or component
             level: Importance level of the generation (info, warning, error)
             status_message: Optional status message for the generation
@@ -1504,7 +1634,6 @@ class Langfuse:
                 input=input,
                 output=output,
                 metadata=metadata,
-                available_skills=available_skills,
                 version=version,
                 level=level,
                 status_message=status_message,
@@ -1523,7 +1652,6 @@ class Langfuse:
         input: Optional[Any] = None,
         output: Optional[Any] = None,
         metadata: Optional[Any] = None,
-        available_skills: Optional[list[SkillReference]] = None,
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
@@ -1539,7 +1667,6 @@ class Langfuse:
             input: Updated input data for the operation
             output: Output data from the operation
             metadata: Additional metadata to associate with the span
-            available_skills: Skills available to this observation.
             version: Version identifier for the code or component
             level: Importance level of the span (info, warning, error)
             status_message: Optional status message for the span
@@ -1586,7 +1713,6 @@ class Langfuse:
                 input=input,
                 output=output,
                 metadata=metadata,
-                available_skills=available_skills,
                 version=version,
                 level=level,
                 status_message=status_message,
@@ -1631,7 +1757,6 @@ class Langfuse:
         input: Optional[Any] = None,
         output: Optional[Any] = None,
         metadata: Optional[Any] = None,
-        available_skills: Optional[list[SkillReference]] = None,
         version: Optional[str] = None,
         level: Optional[SpanLevel] = None,
         status_message: Optional[str] = None,
@@ -1646,7 +1771,6 @@ class Langfuse:
             input: Input data for the operation (can be any JSON-serializable object)
             output: Output data from the operation (can be any JSON-serializable object)
             metadata: Additional metadata to associate with the span
-            available_skills: Skills available to this observation.
             version: Version identifier for the code or component
             level: Importance level of the span (info, warning, error)
             status_message: Optional status message for the span
@@ -1691,7 +1815,6 @@ class Langfuse:
                             input=input,
                             output=output,
                             metadata=metadata,
-                            available_skills=available_skills,
                             version=version,
                             level=level,
                             status_message=status_message,
@@ -1713,7 +1836,6 @@ class Langfuse:
                 input=input,
                 output=output,
                 metadata=metadata,
-                available_skills=available_skills,
                 version=version,
                 level=level,
                 status_message=status_message,
@@ -2284,8 +2406,8 @@ class Langfuse:
             *readable* yet: server-side ingestion is asynchronous, so flushed data
             may not be queryable for 15-30 seconds —
             `api.observations.get_many(trace_id=...)` may return empty results right
-            after a successful flush. See the `api` property docs for a bounded retry
-            pattern, or
+            after a successful flush. Poll with a deadline instead of a fixed sleep;
+            see
             https://langfuse.com/docs/api-and-data-platform/features/query-via-sdk#ingestion-lag
         """
         if self._resources is not None:
@@ -3254,7 +3376,9 @@ class Langfuse:
                 - '[{"type": "arrayOptions", "column": "tags", "operator": "any of", "value": ["production"]}]'
                 - '[{"type": "string", "column": "traceName", "operator": "=", "value": "chat"}]'
                 - '[{"type": "datetime", "column": "startTime", "operator": ">=", "value": "2026-01-01T00:00:00Z"}]'
-                Default: None (fetches all observations).
+                Without a `startTime` lower bound, the server only reads back to
+                2020-01-01, and a selective filter can take many slow requests to get
+                there. Add a `startTime` lower bound when you can. Default: None.
             fetch_batch_size: Number of items to fetch per API call and hold in memory.
                 Larger values may be faster but use more memory. Maximum 1000. Default: 50.
             fields: Comma-separated list of observation field groups to fetch. Available
@@ -3274,8 +3398,9 @@ class Langfuse:
                 combined metrics. Default: None.
             metadata: Optional metadata dict to add to all created scores. Useful for
                 tracking evaluation runs, versions, or other context. Default: None.
-            max_retries: Maximum number of retry attempts for failed batch fetches.
-                Default: 3.
+            max_retries: Maximum retries of a batch fetch on HTTP 408, 409, 429 and
+                5xx responses. Other fetch errors, such as timeouts or a 422, stop
+                the run with `completed=False` and a resume token. Default: 3.
             verbose: If True, logs progress information to console. Useful for monitoring
                 long-running evaluations. Default: False.
             resume_from: Optional resume token from a previous run that stopped early
@@ -3294,12 +3419,12 @@ class Langfuse:
                 - total_evaluations_failed: Individual evaluator failures
                 - evaluator_stats: Per-evaluator statistics (success rate, scores created)
                 - resume_token: Token for continuing the run (set after a fetch failure
-                  or when max_items was reached while more items exist)
+                  or when max_items was reached while more items may exist)
                 - completed: False if the run stopped because a fetch failed
                 - duration_seconds: Total execution time
                 - failed_item_ids: Observation IDs of items that failed
                 - error_summary: Error types and counts
-                - has_more_items: True if max_items reached but more exist
+                - has_more_items: True if max_items was reached and more items may exist
                 - item_evaluations: Evaluations per observation ID
 
         Raises:
@@ -3375,7 +3500,7 @@ class Langfuse:
             )
             ```
 
-            Continuing a run that stopped early:
+            Processing in chunks of `max_items`:
             ```python
             result = client.run_batched_evaluation(
                 mapper=generation_mapper,
@@ -3383,19 +3508,26 @@ class Langfuse:
                 max_items=10000,
             )
 
-            while result.resume_token:
+            while result.has_more_items:
                 result = client.run_batched_evaluation(
-                        mapper=generation_mapper,
+                    mapper=generation_mapper,
                     evaluators=[accuracy_evaluator],
                     max_items=10000,
                     resume_from=result.resume_token,
                 )
+
+            if not result.completed:
+                # resume_from=result.resume_token retries the failed page. A 422
+                # usually repeats, and a token only resumes its own filter, so
+                # start a new run whose filter adds a narrower startTime range.
+                ...
             ```
 
         Note:
             - Evaluator failures are logged but don't stop the batch evaluation
             - Individual item failures are tracked but don't stop processing
-            - Fetch failures are retried up to `max_retries` times
+            - Fetches are retried up to `max_retries` times on HTTP 408, 409, 429
+              and 5xx responses; other fetch errors stop the run
             - All scores are automatically flushed to Langfuse at the end
             - Resuming uses the pagination cursor, so items are neither skipped nor
               evaluated twice
@@ -3830,8 +3962,8 @@ class Langfuse:
             keyword argument. If not set, defaults to 60 seconds. Disables caching if set to 0.
             type: Literal["chat", "text"]: The type of the prompt to retrieve. Defaults to "text".
             fallback: Union[Optional[List[ChatMessageDict]], Optional[str]]: The prompt string to return if fetching the prompt fails. Important on the first call where no cached prompt is available. Follows Langfuse prompt formatting with double curly braces for variables. Defaults to None.
-            max_retries: Optional[int]: The maximum number of retries in case of API/network errors. Defaults to 2. The maximum value is 4. Retries have an exponential backoff with a maximum delay of 10 seconds.
-            fetch_timeout_seconds: Optional[int]: The timeout in milliseconds for fetching the prompt. Defaults to the default timeout set on the SDK, which is 5 seconds per default.
+            max_retries: Optional[int]: The maximum number of retries in case of network errors or retryable API responses (408, 409, 429, 5xx). Other 4xx errors such as 401, 403, and 404 are not retried. Defaults to 2. The maximum value is 4. Retries use exponential backoff; rate-limited responses wait for the server's Retry-After header (up to 60 seconds).
+            fetch_timeout_seconds: Optional[int]: The timeout in seconds for fetching the prompt. Defaults to the default timeout set on the SDK, which is 5 seconds per default.
 
         Returns:
             The prompt object retrieved from the cache or directly fetched if not cached or expired of type
@@ -3962,23 +4094,21 @@ class Langfuse:
         langfuse_logger.debug("Fetching prompt '%s' from server...", cache_key)
 
         try:
+            # Retries happen only in call_with_retries so network errors and
+            # 408/409/429/5xx responses share one budget.
+            request_options: RequestOptions = {"max_retries": 0}
+            if fetch_timeout_seconds is not None:
+                request_options["timeout_in_seconds"] = fetch_timeout_seconds
 
-            @backoff.on_exception(
-                backoff.constant, Exception, max_tries=max_retries + 1, logger=None
-            )
-            def fetch_prompts() -> Any:
-                return self.api.prompts.get(
+            prompt_response = call_with_retries(
+                lambda: self.api.prompts.get(
                     self._url_encode(name),
                     version=version,
                     label=label,
-                    request_options={
-                        "timeout_in_seconds": fetch_timeout_seconds,
-                    }
-                    if fetch_timeout_seconds is not None
-                    else None,
-                )
-
-            prompt_response = fetch_prompts()
+                    request_options=request_options,
+                ),
+                max_retries=max_retries,
+            )
 
             prompt: PromptClient
             if prompt_response.type == "chat":
