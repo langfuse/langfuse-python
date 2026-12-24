@@ -519,8 +519,13 @@ class ExperimentResult:
             # Log summary after experiment
             logger.info(f"Experiment completed:\n{result.format()}")
 
-            # Log detailed results for failed experiments
-            if any(eval['value'] < threshold for eval in result.run_evaluations):
+            # Log details when the run's average accuracy falls below 80%.
+            if any(
+                score.name == "average_accuracy"
+                and isinstance(score.value, (int, float))
+                and score.value < 0.8
+                for score in result.run_evaluations
+            ):
                 logger.warning(f"Poor performance detected:\n{result.format(include_item_results=True)}")
             ```
         """
