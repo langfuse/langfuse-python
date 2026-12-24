@@ -1153,9 +1153,13 @@ class LangfuseObservationWrapper:
             )
             observation_class = LangfuseSpan
 
+        is_generation_like = as_type in get_observation_types_list(
+            ObservationTypeGenerationLike
+        )
         with otel_trace_api.use_span(self._otel_span):
-            new_otel_span = self._langfuse_client._otel_tracer.start_span(
+            new_otel_span = self._langfuse_client._start_otel_span(
                 name=name,
+                suppress_propagated_prompt=prompt is not None and is_generation_like,
             )
 
         common_args = {

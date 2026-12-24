@@ -71,6 +71,7 @@ from langfuse._client.propagation import (
     PropagatedExperimentAttributes,
     _detach_context_token_safely,
     _get_propagated_attributes_from_context,
+    _get_propagated_context_key,
     _propagate_attributes,
     _set_langfuse_trace_id_in_baggage,
 )
@@ -850,6 +851,10 @@ class Langfuse:
         Returns:
             An observation object of the appropriate type that must be ended with .end()
         """
+        suppress_propagated_prompt = prompt is not None and as_type in (
+            get_observation_types_list(ObservationTypeGenerationLike)
+        )
+
         if trace_context:
             trace_id = trace_context.get("trace_id", None)
             parent_span_id = trace_context.get("parent_span_id", None)
@@ -862,8 +867,9 @@ class Langfuse:
                 with otel_trace_api.use_span(
                     cast(otel_trace_api.Span, remote_parent_span)
                 ):
-                    otel_span = self._otel_tracer.start_span(
+                    otel_span = self._start_otel_span(
                         name=name,
+                        suppress_propagated_prompt=suppress_propagated_prompt,
                     )
                     _set_span_attributes_within_limit(
                         otel_span, {LangfuseOtelSpanAttributes.AS_ROOT: True}
@@ -886,7 +892,10 @@ class Langfuse:
                         prompt=prompt,
                     )
 
-        otel_span = self._otel_tracer.start_span(name=name)
+        otel_span = self._start_otel_span(
+            name=name,
+            suppress_propagated_prompt=suppress_propagated_prompt,
+        )
 
         return self._create_observation_from_otel_span(
             otel_span=otel_span,
@@ -904,6 +913,21 @@ class Langfuse:
             cost_details=cost_details,
             prompt=prompt,
         )
+
+    def _start_otel_span(
+        self,
+        *,
+        name: str,
+        suppress_propagated_prompt: bool = False,
+    ) -> otel_trace_api.Span:
+        if not suppress_propagated_prompt:
+            return self._otel_tracer.start_span(name=name)
+        start_context = otel_context_api.set_value(
+            _get_propagated_context_key("suppress_propagated_prompt"),
+            True,
+            context=otel_context_api.get_current(),
+        )
+        return self._otel_tracer.start_span(name=name, context=start_context)
 
     def _create_observation_from_otel_span(
         self,
@@ -1484,10 +1508,26 @@ class Langfuse:
         cost_details: Optional[Dict[str, float]] = None,
         prompt: Optional[PromptClient] = None,
     ) -> Any:
-        with self._otel_tracer.start_as_current_span(
-            name=name,
-            end_on_exit=end_on_exit if end_on_exit is not None else True,
-        ) as otel_span:
+        span_class = self._get_span_class(
+            as_type or "generation"
+        )  # default was "generation"
+        suppress_propagated_prompt = prompt is not None and span_class in [
+            LangfuseGeneration,
+            LangfuseEmbedding,
+        ]
+        should_end_on_exit = end_on_exit if end_on_exit is not None else True
+        if suppress_propagated_prompt:
+            otel_span_cm = otel_trace_api.use_span(
+                self._start_otel_span(name=name, suppress_propagated_prompt=True),
+                end_on_exit=should_end_on_exit,
+            )
+        else:
+            otel_span_cm = self._otel_tracer.start_as_current_span(
+                name=name,
+                end_on_exit=should_end_on_exit,
+            )
+
+        with otel_span_cm as otel_span:
             baggage_token = None
 
             if otel_span.is_recording():
@@ -1496,10 +1536,6 @@ class Langfuse:
                     context=otel_context_api.get_current(),
                 )
                 baggage_token = otel_context_api.attach(context_with_app_root_claim)
-
-            span_class = self._get_span_class(
-                as_type or "generation"
-            )  # default was "generation"
 
             try:
                 common_args = {
