@@ -3744,6 +3744,84 @@ class TestPropagateAttributesPrompt(TestPropagateAttributesBase):
             "propagated-prompt",
         )
 
+    def test_explicit_fallback_prompt_does_not_inherit_propagated(
+        self, langfuse_client, memory_exporter
+    ):
+        """Verify an explicit fallback prompt suppresses the propagated prompt without linking itself."""
+        propagated = self._make_prompt_client(name="propagated-prompt", version=1)
+        fallback = self._make_prompt_client(
+            name="fallback-prompt", version=2, is_fallback=True
+        )
+
+        with propagate_attributes(prompt=propagated):
+            with langfuse_client.start_as_current_observation(
+                name="fallback-current-gen", as_type="generation", prompt=fallback
+            ) as parent:
+                nested = langfuse_client.start_observation(
+                    name="nested-child", as_type="generation"
+                )
+                nested.end()
+
+                child_fallback = parent.start_observation(
+                    name="child-fallback-gen", as_type="generation", prompt=fallback
+                )
+                child_fallback.end()
+
+            direct_fallback = langfuse_client.start_observation(
+                name="direct-fallback-gen", as_type="generation", prompt=fallback
+            )
+            direct_fallback.end()
+
+        for span_name in (
+            "fallback-current-gen",
+            "child-fallback-gen",
+            "direct-fallback-gen",
+        ):
+            fb_span = self.get_span_by_name(memory_exporter, span_name)
+            self.verify_missing_attribute(
+                fb_span, LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_NAME
+            )
+            self.verify_missing_attribute(
+                fb_span, LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_VERSION
+            )
+
+        nested_span = self.get_span_by_name(memory_exporter, "nested-child")
+        self.verify_span_attribute(
+            nested_span,
+            LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_NAME,
+            "propagated-prompt",
+        )
+        self.verify_span_attribute(
+            nested_span,
+            LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_VERSION,
+            1,
+        )
+
+    def test_explicit_fallback_prompt_suppresses_baggage_prompt(
+        self, langfuse_client, memory_exporter
+    ):
+        """Verify an explicit fallback prompt also suppresses a baggage-propagated prompt."""
+        fallback = self._make_prompt_client(
+            name="fallback-prompt", version=2, is_fallback=True
+        )
+
+        with propagate_attributes(
+            prompt={"name": "baggage-prompt", "version": 4},
+            as_baggage=True,
+        ):
+            with langfuse_client.start_as_current_observation(
+                name="baggage-fallback-gen", as_type="generation", prompt=fallback
+            ):
+                pass
+
+        fb_span = self.get_span_by_name(memory_exporter, "baggage-fallback-gen")
+        self.verify_missing_attribute(
+            fb_span, LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_NAME
+        )
+        self.verify_missing_attribute(
+            fb_span, LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_VERSION
+        )
+
     def test_nested_prompt_inner_overwrites(self, langfuse_client, memory_exporter):
         """Verify a nested propagated prompt shadows the outer one within its scope."""
         with propagate_attributes(prompt={"name": "outer-prompt", "version": 1}):
