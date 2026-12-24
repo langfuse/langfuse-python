@@ -184,17 +184,42 @@ class BasePromptClient(ABC):
             The string with JSON-related braces doubled.
         """
         out = []  # collected characters
-        stack = []  # True = “this { belongs to JSON”, False = normal “{”
+        # True = “this { belongs to JSON”, False = normal “{”,
+        # None = an existing “{{” that was left untouched
+        stack: List[Optional[bool]] = []
+        # len(stack) at the opening quote while inside a double-quoted JSON
+        # string, otherwise None
+        string_depth: Optional[int] = None
         i, n = 0, len(text)
 
         while i < n:
             ch = text[i]
+
+            # ---------- JSON strings ----------
+            if string_depth is None:
+                if ch == '"' and stack and stack[-1]:
+                    string_depth = len(stack)
+            elif ch == "\\" and i + 1 < n and text[i + 1] in {'"', "\\"}:
+                out.append(text[i : i + 2])
+                i += 2
+                continue
+            elif ch in {'"', "\n"}:
+                # a raw newline can't be part of a JSON string, so an unpaired
+                # quote only affects its own line
+                del stack[string_depth:]
+                string_depth = None
+            elif ch == "}" and len(stack) == string_depth:
+                # closes nothing that was opened in this string: literal text
+                out.append("}}")
+                i += 1
+                continue
 
             # ---------- opening brace ----------
             if ch == "{":
                 # leave existing “{{ …” untouched
                 if i + 1 < n and text[i + 1] == "{":
                     out.append("{{")
+                    stack.append(None)
                     i += 2
                     continue
 
@@ -211,13 +236,22 @@ class BasePromptClient(ABC):
 
             # ---------- closing brace ----------
             elif ch == "}":
-                # leave existing “… }}” untouched
+                # leave existing “… }}” untouched when it closes an existing
+                # “{{” (or nothing). If the innermost open brace is a single
+                # “{”, the first “}” closes it, as in compact nested JSON
+                # such as {"a": {"b": 1}}.
                 if i + 1 < n and text[i + 1] == "}":
-                    out.append("}}")
-                    i += 2
-                    continue
+                    if not stack or stack[-1] is None:
+                        if stack:
+                            stack.pop()
+                        out.append("}}")
+                        i += 2
+                        continue
 
-                is_json = stack.pop() if stack else False
+                # a single “}” closes the innermost single “{”
+                while stack and stack[-1] is None:
+                    stack.pop()
+                is_json = bool(stack.pop()) if stack else False
                 out.append("}}" if is_json else "}")
                 i += 1
                 continue
