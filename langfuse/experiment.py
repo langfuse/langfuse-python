@@ -522,7 +522,9 @@ class ExperimentResult:
             # Log details when the run's average accuracy falls below 80%.
             if any(
                 score.name == "average_accuracy"
+                and score.data_type in (None, "NUMERIC")
                 and isinstance(score.value, (int, float))
+                and not isinstance(score.value, bool)
                 and score.value < 0.8
                 for score in result.run_evaluations
             ):
