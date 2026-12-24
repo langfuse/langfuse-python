@@ -880,3 +880,18 @@ def test_get_prompt_with_zero_retries_sends_one_request(langfuse, sleeps, failur
 
     assert len(requests) == 1
     assert sleeps == []
+
+
+def test_prompt_cache_invalidate_does_not_evict_prefix_siblings():
+    cache = PromptCache(max_prompt_refresh_workers=0)
+    p1 = Mock()
+    p2 = Mock()
+    key1 = PromptCache.generate_cache_key("chat", version=None, label="production")
+    key2 = PromptCache.generate_cache_key("chat_v2", version=None, label="production")
+    cache.set(key1, p1, 60)
+    cache.set(key2, p2, 60)
+
+    cache.invalidate("chat")
+
+    assert cache.get(key1) is None
+    assert cache.get(key2) is not None
