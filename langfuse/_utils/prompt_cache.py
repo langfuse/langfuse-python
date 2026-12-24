@@ -183,8 +183,14 @@ class PromptCache:
     def invalidate(self, prompt_name: str) -> None:
         """Invalidate all cached prompts with the given prompt name."""
         with self._lock:
+            version_prefix = f"{prompt_name}-version:"
+            label_prefix = f"{prompt_name}-label:"
             for key in list(self._cache):
-                if key.startswith(prompt_name):
+                if (
+                    key == prompt_name
+                    or key.startswith(version_prefix)
+                    or key.startswith(label_prefix)
+                ):
                     del self._cache[key]
 
     def add_refresh_prompt_task(self, key: str, fetch_func: Callable[[], None]) -> None:
