@@ -5,11 +5,11 @@ import typing
 import pydantic
 from ....core.pydantic_utilities import UniversalBaseModel
 from ....utils.pagination.types.meta_response import MetaResponse
-from .topic_rule import TopicRule
+from .topic_map import TopicMap
 
 
-class TopicRuleList(UniversalBaseModel):
-    data: typing.List[TopicRule]
+class TopicMapList(UniversalBaseModel):
+    data: typing.List[TopicMap]
     meta: MetaResponse
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(

@@ -10,9 +10,10 @@ from .types.topic_assignment_list import TopicAssignmentList
 from .types.topic_facet import TopicFacet
 from .types.topic_facet_list import TopicFacetList
 from .types.topic_list import TopicList
+from .types.topic_map import TopicMap
+from .types.topic_map_kind import TopicMapKind
+from .types.topic_map_list import TopicMapList
 from .types.topic_results_order_by import TopicResultsOrderBy
-from .types.topic_rule import TopicRule
-from .types.topic_rule_list import TopicRuleList
 from .types.topic_summary_list import TopicSummaryList
 from .types.topic_with_status import TopicWithStatus
 from .types.topics_order_by import TopicsOrderBy
@@ -33,9 +34,130 @@ class TopicsClient:
         """
         return self._raw_client
 
+    def list_maps(
+        self,
+        *,
+        kind: typing.Optional[TopicMapKind] = None,
+        name: typing.Optional[str] = None,
+        enabled: typing.Optional[bool] = None,
+        status: typing.Optional[str] = None,
+        filter: typing.Optional[str] = None,
+        page: typing.Optional[int] = None,
+        limit: typing.Optional[int] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> TopicMapList:
+        """
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        List the project's topic maps: both continuous live maps (`live_<id>`)
+        and one-off snapshot analyses (`snapshot_<id>`). Each map selects traces
+        with a filter and clusters them across its configured facets.
+
+        Top-level query parameters (`kind`, `name`, `enabled`, `status`) are
+        ANDed with `filter`. `filter` is a JSON array of filter conditions
+        combined with AND. String matching is case-insensitive. Columns: `id`
+        (stringOptions), `kind` (stringOptions), `name` (string,
+        stringOptions), `enabled` (boolean), `status` (stringOptions).
+
+        Parameters
+        ----------
+        kind : typing.Optional[TopicMapKind]
+            Filter by map kind (`live` or `snapshot`).
+
+        name : typing.Optional[str]
+            Filter by map name (case-insensitive).
+
+        enabled : typing.Optional[bool]
+            Filter live maps by whether automatic processing is enabled.
+
+        status : typing.Optional[str]
+            Filter snapshots by execution status (`queued`, `running`, `completed`, `completed_with_errors`, `failed`).
+
+        filter : typing.Optional[str]
+            JSON array of filter conditions, for example `[{"type":"string","column":"name","operator":"contains","value":"support"}]`.
+
+        page : typing.Optional[int]
+            1-based page number. Defaults to `1`.
+
+        limit : typing.Optional[int]
+            Maximum number of items per page. Defaults to `50`, at most `100`.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        TopicMapList
+
+        Examples
+        --------
+        from langfuse import LangfuseAPI
+
+        client = LangfuseAPI(
+            x_langfuse_sdk_name="YOUR_X_LANGFUSE_SDK_NAME",
+            x_langfuse_sdk_version="YOUR_X_LANGFUSE_SDK_VERSION",
+            x_langfuse_public_key="YOUR_X_LANGFUSE_PUBLIC_KEY",
+            username="YOUR_USERNAME",
+            password="YOUR_PASSWORD",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.unstable.topics.list_maps()
+        """
+        _response = self._raw_client.list_maps(
+            kind=kind,
+            name=name,
+            enabled=enabled,
+            status=status,
+            filter=filter,
+            page=page,
+            limit=limit,
+            request_options=request_options,
+        )
+        return _response.data
+
+    def get_map(
+        self, map_id: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> TopicMap:
+        """
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Get one topic map by id (`live_<id>` for a live map or `snapshot_<id>` for a snapshot).
+
+        Parameters
+        ----------
+        map_id : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        TopicMap
+
+        Examples
+        --------
+        from langfuse import LangfuseAPI
+
+        client = LangfuseAPI(
+            x_langfuse_sdk_name="YOUR_X_LANGFUSE_SDK_NAME",
+            x_langfuse_sdk_version="YOUR_X_LANGFUSE_SDK_VERSION",
+            x_langfuse_public_key="YOUR_X_LANGFUSE_PUBLIC_KEY",
+            username="YOUR_USERNAME",
+            password="YOUR_PASSWORD",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.unstable.topics.get_map(
+            map_id="mapId",
+        )
+        """
+        _response = self._raw_client.get_map(map_id, request_options=request_options)
+        return _response.data
+
     def list_facets(
         self,
         *,
+        name: typing.Optional[str] = None,
+        active: typing.Optional[bool] = None,
         filter: typing.Optional[str] = None,
         page: typing.Optional[int] = None,
         limit: typing.Optional[int] = None,
@@ -44,10 +166,10 @@ class TopicsClient:
         """
         Unstable: Topics is in public beta. The shape may change without notice.
 
-        List the project's Topics facets. Only active facets (run by a Topics
-        rule, or all facets if the project has no rule) are returned unless
-        `filter` contains an `active` condition.
+        List the project's Topics facets. Only active facets (included in a
+        live map) are returned unless `active` is passed or `filter` contains an `active` condition.
 
+        Top-level query parameters (`name`, `active`) are ANDed with `filter`.
         `filter` is a JSON array of filter conditions combined with AND.
         String matching is case-insensitive. Columns: `id` (stringOptions),
         `name` (string, stringOptions), `description` (string), `isBuiltIn`
@@ -55,6 +177,12 @@ class TopicsClient:
 
         Parameters
         ----------
+        name : typing.Optional[str]
+            Filter by facet name (case-insensitive).
+
+        active : typing.Optional[bool]
+            Filter by whether the facet is active in at least one live map.
+
         filter : typing.Optional[str]
             JSON array of filter conditions, for example `[{"type":"string","column":"name","operator":"contains","value":"issue"}]`.
 
@@ -86,7 +214,12 @@ class TopicsClient:
         client.unstable.topics.list_facets()
         """
         _response = self._raw_client.list_facets(
-            filter=filter, page=page, limit=limit, request_options=request_options
+            name=name,
+            active=active,
+            filter=filter,
+            page=page,
+            limit=limit,
+            request_options=request_options,
         )
         return _response.data
 
@@ -135,6 +268,11 @@ class TopicsClient:
         *,
         from_timestamp: typing.Optional[dt.datetime] = None,
         to_timestamp: typing.Optional[dt.datetime] = None,
+        map_id: typing.Optional[str] = None,
+        map_name: typing.Optional[str] = None,
+        map_kind: typing.Optional[TopicMapKind] = None,
+        facet_id: typing.Optional[str] = None,
+        facet_name: typing.Optional[str] = None,
         filter: typing.Optional[str] = None,
         order_by: typing.Optional[TopicsOrderBy] = None,
         page: typing.Optional[int] = None,
@@ -144,27 +282,52 @@ class TopicsClient:
         """
         Unstable: Topics is in public beta. The shape may change without notice.
 
-        List the topics of each active facet's live map, with
-        the number of traces currently assigned to each topic in the window.
-        Retired topics are not listed. `facets` holds per-facet trace counts
-        by topic status.
+        List the topics of each matched map's current serving runs, with the
+        number of traces currently assigned to each topic in the window.
+        Retired topics are not listed. `facets` holds per-(map, facet) trace
+        counts by topic status.
 
-        The window applies to the trace start time. It defaults to the last
-        7 days and can span at most 93 days.
+        When no map filter (`mapId`, `mapName`, `mapKind`) is passed, defaults
+        to all live maps only. `mapName` searches both live maps and snapshots
+        and returns results for all matching maps. `mapName` and `mapKind`
+        match at most the newest 100 snapshots; pass `mapId` for older ones.
 
-        `filter` is a JSON array of filter conditions combined with AND.
-        String matching is case-insensitive. Columns: `facetId`
-        (stringOptions), `facetName` (string, stringOptions), `ruleId`
-        (stringOptions), `stableId` (stringOptions), `name` (string, stringOptions).
-        Facet and rule conditions also restrict `facets`.
+        The window applies to the trace start time. It defaults to the last 7
+        days for live maps (at most 30 days) or each snapshot's fixed window
+        when querying snapshots. When matched maps use different windows and
+        no explicit timestamps are passed, top-level `window` is `null` and
+        each entry in `facets` carries its own `window`.
+
+        Top-level query parameters (`mapId`, `mapName`, `mapKind`, `facetId`,
+        `facetName`) are ANDed with `filter`. `filter` is a JSON array of
+        filter conditions combined with AND. String matching is
+        case-insensitive. Columns: `mapId` (stringOptions), `mapKind`
+        (stringOptions), `mapName` (string, stringOptions), `facetId`
+        (stringOptions), `facetName` (string, stringOptions), `stableId`
+        (stringOptions), `name` (string, stringOptions).
 
         Parameters
         ----------
         from_timestamp : typing.Optional[dt.datetime]
-            Start of the window (trace start time, inclusive). Defaults to 7 days before `toTimestamp`.
+            Start of the window (trace start time, inclusive). Defaults to 7 days before `toTimestamp` for live maps, or the snapshot's fixed window.
 
         to_timestamp : typing.Optional[dt.datetime]
-            End of the window (trace start time, exclusive). Defaults to now.
+            End of the window (trace start time, exclusive). Defaults to now for live maps, or the snapshot's fixed window.
+
+        map_id : typing.Optional[str]
+            Scope to a specific topic map (`live_<id>` or `snapshot_<id>`).
+
+        map_name : typing.Optional[str]
+            Scope by map name (case-insensitive). Searches both live maps and snapshots.
+
+        map_kind : typing.Optional[TopicMapKind]
+            Scope by map kind (`live` or `snapshot`).
+
+        facet_id : typing.Optional[str]
+            Filter to a specific facet id.
+
+        facet_name : typing.Optional[str]
+            Filter by facet name (case-insensitive).
 
         filter : typing.Optional[str]
             JSON array of filter conditions, for example `[{"type":"stringOptions","column":"facetName","operator":"any of","value":["Issues"]}]`.
@@ -202,6 +365,11 @@ class TopicsClient:
         _response = self._raw_client.list(
             from_timestamp=from_timestamp,
             to_timestamp=to_timestamp,
+            map_id=map_id,
+            map_name=map_name,
+            map_kind=map_kind,
+            facet_id=facet_id,
+            facet_name=facet_name,
             filter=filter,
             order_by=order_by,
             page=page,
@@ -216,23 +384,36 @@ class TopicsClient:
         *,
         from_timestamp: typing.Optional[dt.datetime] = None,
         to_timestamp: typing.Optional[dt.datetime] = None,
+        map_id: typing.Optional[str] = None,
+        map_name: typing.Optional[str] = None,
+        map_kind: typing.Optional[TopicMapKind] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> TopicWithStatus:
         """
         Unstable: Topics is in public beta. The shape may change without notice.
 
-        Get one topic of a facet's current map by its stable id. Retired
-        topics are not found.
+        Get one topic by its stable id. Retired topics are not found. When no
+        map filter is passed, searches live maps first and falls back to
+        snapshots.
 
         Parameters
         ----------
         topic_stable_id : str
 
         from_timestamp : typing.Optional[dt.datetime]
-            Start of the window used for `traceCount`. Defaults to 7 days before `toTimestamp`.
+            Start of the window used for `traceCount`. Defaults to 7 days before `toTimestamp` for live maps, or the snapshot's fixed window.
 
         to_timestamp : typing.Optional[dt.datetime]
-            End of the window used for `traceCount`. Defaults to now.
+            End of the window used for `traceCount`. Defaults to now for live maps, or the snapshot's fixed window.
+
+        map_id : typing.Optional[str]
+            Scope to a specific topic map (`live_<id>` or `snapshot_<id>`).
+
+        map_name : typing.Optional[str]
+            Scope by map name (case-insensitive).
+
+        map_kind : typing.Optional[TopicMapKind]
+            Scope by map kind (`live` or `snapshot`).
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -261,102 +442,11 @@ class TopicsClient:
             topic_stable_id,
             from_timestamp=from_timestamp,
             to_timestamp=to_timestamp,
+            map_id=map_id,
+            map_name=map_name,
+            map_kind=map_kind,
             request_options=request_options,
         )
-        return _response.data
-
-    def list_rules(
-        self,
-        *,
-        filter: typing.Optional[str] = None,
-        page: typing.Optional[int] = None,
-        limit: typing.Optional[int] = None,
-        request_options: typing.Optional[RequestOptions] = None,
-    ) -> TopicRuleList:
-        """
-        Unstable: Topics is in public beta. The shape may change without notice.
-
-        List the project's Topics rules. A rule selects traces with an
-        observation filter and a sampling rate, runs the facets in `facetIds`
-        and keeps its own live topic map.
-
-        `filter` is a JSON array of filter conditions combined with AND.
-        String matching is case-insensitive. Columns: `id` (stringOptions),
-        `name` (string, stringOptions).
-
-        Parameters
-        ----------
-        filter : typing.Optional[str]
-            JSON array of filter conditions, for example `[{"type":"string","column":"name","operator":"contains","value":"support"}]`.
-
-        page : typing.Optional[int]
-            1-based page number. Defaults to `1`.
-
-        limit : typing.Optional[int]
-            Maximum number of items per page. Defaults to `50`, at most `100`.
-
-        request_options : typing.Optional[RequestOptions]
-            Request-specific configuration.
-
-        Returns
-        -------
-        TopicRuleList
-
-        Examples
-        --------
-        from langfuse import LangfuseAPI
-
-        client = LangfuseAPI(
-            x_langfuse_sdk_name="YOUR_X_LANGFUSE_SDK_NAME",
-            x_langfuse_sdk_version="YOUR_X_LANGFUSE_SDK_VERSION",
-            x_langfuse_public_key="YOUR_X_LANGFUSE_PUBLIC_KEY",
-            username="YOUR_USERNAME",
-            password="YOUR_PASSWORD",
-            base_url="https://yourhost.com/path/to/api",
-        )
-        client.unstable.topics.list_rules()
-        """
-        _response = self._raw_client.list_rules(
-            filter=filter, page=page, limit=limit, request_options=request_options
-        )
-        return _response.data
-
-    def get_rule(
-        self, rule_id: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> TopicRule:
-        """
-        Unstable: Topics is in public beta. The shape may change without notice.
-
-        Get one Topics rule by id.
-
-        Parameters
-        ----------
-        rule_id : str
-
-        request_options : typing.Optional[RequestOptions]
-            Request-specific configuration.
-
-        Returns
-        -------
-        TopicRule
-
-        Examples
-        --------
-        from langfuse import LangfuseAPI
-
-        client = LangfuseAPI(
-            x_langfuse_sdk_name="YOUR_X_LANGFUSE_SDK_NAME",
-            x_langfuse_sdk_version="YOUR_X_LANGFUSE_SDK_VERSION",
-            x_langfuse_public_key="YOUR_X_LANGFUSE_PUBLIC_KEY",
-            username="YOUR_USERNAME",
-            password="YOUR_PASSWORD",
-            base_url="https://yourhost.com/path/to/api",
-        )
-        client.unstable.topics.get_rule(
-            rule_id="ruleId",
-        )
-        """
-        _response = self._raw_client.get_rule(rule_id, request_options=request_options)
         return _response.data
 
     def list_summaries(
@@ -364,6 +454,16 @@ class TopicsClient:
         *,
         from_timestamp: typing.Optional[dt.datetime] = None,
         to_timestamp: typing.Optional[dt.datetime] = None,
+        map_id: typing.Optional[str] = None,
+        map_name: typing.Optional[str] = None,
+        map_kind: typing.Optional[TopicMapKind] = None,
+        facet_id: typing.Optional[str] = None,
+        facet_name: typing.Optional[str] = None,
+        topic_stable_id: typing.Optional[str] = None,
+        topic_name: typing.Optional[str] = None,
+        trace_id: typing.Optional[str] = None,
+        state: typing.Optional[str] = None,
+        assignment_status: typing.Optional[str] = None,
         filter: typing.Optional[str] = None,
         truncate_summaries: typing.Optional[bool] = None,
         order_by: typing.Optional[TopicResultsOrderBy] = None,
@@ -375,49 +475,70 @@ class TopicsClient:
         Unstable: Topics is in public beta. The shape may change without notice.
 
         List the current Topics summary per trace and facet: what the trace
-        is about from the facet's perspective. Summaries are shared by all
-        rules. A trace that was re-summarized lists only its latest summary.
+        is about from the facet's perspective. A trace that was re-summarized
+        lists only its latest summary.
 
-        The window applies to the trace start time. It defaults to the last
-        7 days and can span at most 30 days, starting no earlier than the
-        plan's data access window. Without `fromTimestamp` and `toTimestamp`,
-        a `traceId` `any of` filter reads the listed traces at their own start
-        time within the last 93 days. Rows are ordered by trace start time.
+        The window applies to the trace start time. It defaults to the last 7
+        days for live maps (at most 30 days, floored by the plan's data access
+        window) or each snapshot's fixed window when querying snapshots.
+        Without `fromTimestamp` and `toTimestamp`, a `traceId` filter reads
+        the listed traces at their own start time within the last 93 days.
+        Without timestamps, matched maps must share one window; maps with
+        different windows (for example several snapshots) return 400
+        `invalid_query` with the candidate `mapId`s. `mapName` and `mapKind`
+        match at most the newest 100 snapshots; pass `mapId` for older ones.
 
         Each request scans a bounded number of candidate rows. A page shorter
         than `limit` (even an empty one) with a `meta.cursor` does not
         indicate completion; continue with the cursor until it is null.
 
-        Only active facets (attached to a Topics rule, or all facets if the
-        project has no rule) are read. Traces Topics never processed are not
-        listed.
-
-        `filter` is a JSON array of filter conditions combined with AND, with
-        at most 100 `traceId` values. Columns: `traceId`, `facetId`, `facetName`, `ruleId`, `environment`
-        (stringOptions), `timestamp`, `createdAt` (datetime), `state`,
+        Top-level query parameters (`mapId`, `mapName`, `mapKind`, `facetId`,
+        `facetName`, `topicStableId`, `topicName`, `traceId`, `state`,
+        `assignmentStatus`) are ANDed with `filter`. `filter` is a JSON array
+        of filter conditions combined with AND, with at most 100 `traceId`
+        values. Columns: `traceId`, `mapId`, `mapKind`, `mapName`, `facetId`,
+        `facetName`, `environment` (stringOptions; `mapName` also supports
+        string), `timestamp`, `createdAt` (datetime), `state`,
         `topicStableId`, `topicName` (stringOptions), `assignmentStatus`
-        (stringOptions, `any of` only). An unknown `topicName` matches nothing under `any of`
-        and is ignored under `none of`.
-
-        `state` values: `complete` (summarized), `not_applicable` (the facet
-        does not apply to the trace), `insufficient_input` (too little input
-        to summarize), `empty_input` (no usable text in the trace),
-        `input_too_large` (trace text exceeded the Topics input limit).
-        `assignmentStatus` values: `assigned`, `outlier` (no
-        topic fits), `awaiting_map` (summarized, not yet assigned).
-
-        Common questions:
-        - Summaries of specific traces: `traceId` `any of` the trace ids.
-        - Summaries of a topic's traces: `topicStableId` or `topicName`.
-        - Traces without a topic yet: `assignmentStatus` `any of` `["awaiting_map", "outlier"]`.
+        (stringOptions, `any of` only).
 
         Parameters
         ----------
         from_timestamp : typing.Optional[dt.datetime]
-            Start of the window (trace start time, inclusive). Defaults to 7 days before `toTimestamp`.
+            Start of the window (trace start time, inclusive). Defaults to 7 days before `toTimestamp` for live maps, or the snapshot's fixed window.
 
         to_timestamp : typing.Optional[dt.datetime]
-            End of the window (trace start time, exclusive). Defaults to now.
+            End of the window (trace start time, exclusive). Defaults to now for live maps, or the snapshot's fixed window.
+
+        map_id : typing.Optional[str]
+            Scope to a specific topic map (`live_<id>` or `snapshot_<id>`).
+
+        map_name : typing.Optional[str]
+            Scope by map name (case-insensitive). Searches both live maps and snapshots.
+
+        map_kind : typing.Optional[TopicMapKind]
+            Scope by map kind (`live` or `snapshot`).
+
+        facet_id : typing.Optional[str]
+            Filter to a specific facet id.
+
+        facet_name : typing.Optional[str]
+            Filter by facet name (case-insensitive).
+
+        topic_stable_id : typing.Optional[str]
+            Filter to a specific topic stable id.
+
+        topic_name : typing.Optional[str]
+            Filter by topic name (case-insensitive).
+
+        trace_id : typing.Optional[str]
+            Filter to a specific trace id.
+
+        state : typing.Optional[str]
+            Filter by summary state (`complete`, `not_applicable`, `insufficient_input`, `empty_input`, `input_too_large`).
+
+        assignment_status : typing.Optional[str]
+            Filter by assignment status (`assigned`, `outlier`, `awaiting_map`).
 
         filter : typing.Optional[str]
             JSON array of filter conditions, for example `[{"type":"stringOptions","column":"traceId","operator":"any of","value":["<trace id>"]}]`.
@@ -458,6 +579,16 @@ class TopicsClient:
         _response = self._raw_client.list_summaries(
             from_timestamp=from_timestamp,
             to_timestamp=to_timestamp,
+            map_id=map_id,
+            map_name=map_name,
+            map_kind=map_kind,
+            facet_id=facet_id,
+            facet_name=facet_name,
+            topic_stable_id=topic_stable_id,
+            topic_name=topic_name,
+            trace_id=trace_id,
+            state=state,
+            assignment_status=assignment_status,
             filter=filter,
             truncate_summaries=truncate_summaries,
             order_by=order_by,
@@ -472,6 +603,15 @@ class TopicsClient:
         *,
         from_timestamp: typing.Optional[dt.datetime] = None,
         to_timestamp: typing.Optional[dt.datetime] = None,
+        map_id: typing.Optional[str] = None,
+        map_name: typing.Optional[str] = None,
+        map_kind: typing.Optional[TopicMapKind] = None,
+        facet_id: typing.Optional[str] = None,
+        facet_name: typing.Optional[str] = None,
+        topic_stable_id: typing.Optional[str] = None,
+        topic_name: typing.Optional[str] = None,
+        trace_id: typing.Optional[str] = None,
+        status: typing.Optional[str] = None,
         filter: typing.Optional[str] = None,
         order_by: typing.Optional[TopicResultsOrderBy] = None,
         limit: typing.Optional[int] = None,
@@ -481,43 +621,69 @@ class TopicsClient:
         """
         Unstable: Topics is in public beta. The shape may change without notice.
 
-        List the current topic per trace, facet and rule on each rule's live
-        map: `assigned` with its topic, or `outlier` when no topic fits.
-        Summarized traces that are not assigned yet are not listed; find
-        them through `GET /topic-summaries` with `assignmentStatus`.
+        List the current topic assignment per trace, facet, and map:
+        `assigned` with its topic, or `outlier` when no topic fits. Defaults
+        to all live maps unless `mapId`, `mapName`, or `mapKind` targets a
+        snapshot. Summarized traces that are not assigned yet are not listed;
+        find them through `GET /topic-summaries` with `assignmentStatus`.
 
-        The window applies to the trace start time. It defaults to the last
-        7 days and can span at most 30 days, starting no earlier than the
-        plan's data access window. Without `fromTimestamp` and `toTimestamp`,
-        a `traceId` `any of` filter reads the listed traces at their own start
-        time within the last 93 days. Rows are ordered by trace start time.
+        The window applies to the trace start time. It defaults to the last 7
+        days for live maps (at most 30 days, floored by the plan's data access
+        window) or each snapshot's fixed window when querying snapshots.
+        Without `fromTimestamp` and `toTimestamp`, a `traceId` filter reads
+        the listed traces at their own start time within the last 93 days.
+        Without timestamps, matched maps must share one window; maps with
+        different windows (for example several snapshots) return 400
+        `invalid_query` with the candidate `mapId`s. `mapName` and `mapKind`
+        match at most the newest 100 snapshots; pass `mapId` for older ones.
 
         Each request scans a bounded number of candidate rows. A page shorter
         than `limit` (even an empty one) with a `meta.cursor` does not
         indicate completion; continue with the cursor until it is null.
 
-        Only active facets (attached to a Topics rule, or all facets if the
-        project has no rule) are read. Traces Topics never processed are not
-        listed.
-
-        `filter` is a JSON array of filter conditions combined with AND, with
-        at most 100 `traceId` values. Columns: `traceId`, `facetId`, `facetName`, `ruleId`, `environment`,
-        `topicStableId`, `topicName` (stringOptions), `status` (stringOptions,
-        `any of` only: `assigned`, `outlier`), `timestamp`, `createdAt` (datetime). An
-        unknown `topicName` matches nothing under `any of` and is ignored
-        under `none of`.
-
-        Common questions:
-        - Topics of specific traces: `traceId` `any of` the trace ids.
-        - Traces in a topic: `topicStableId` or `topicName`.
+        Top-level query parameters (`mapId`, `mapName`, `mapKind`, `facetId`,
+        `facetName`, `topicStableId`, `topicName`, `traceId`, `status`) are
+        ANDed with `filter`. `filter` is a JSON array of filter conditions
+        combined with AND, with at most 100 `traceId` values. Columns:
+        `traceId`, `mapId`, `mapKind`, `mapName`, `facetId`, `facetName`,
+        `environment`, `topicStableId`, `topicName` (stringOptions; `mapName`
+        also supports string), `status` (stringOptions, `any of` only:
+        `assigned`, `outlier`), `timestamp`, `createdAt` (datetime).
 
         Parameters
         ----------
         from_timestamp : typing.Optional[dt.datetime]
-            Start of the window (trace start time, inclusive). Defaults to 7 days before `toTimestamp`.
+            Start of the window (trace start time, inclusive). Defaults to 7 days before `toTimestamp` for live maps, or the snapshot's fixed window.
 
         to_timestamp : typing.Optional[dt.datetime]
-            End of the window (trace start time, exclusive). Defaults to now.
+            End of the window (trace start time, exclusive). Defaults to now for live maps, or the snapshot's fixed window.
+
+        map_id : typing.Optional[str]
+            Scope to a specific topic map (`live_<id>` or `snapshot_<id>`).
+
+        map_name : typing.Optional[str]
+            Scope by map name (case-insensitive). Searches both live maps and snapshots.
+
+        map_kind : typing.Optional[TopicMapKind]
+            Scope by map kind (`live` or `snapshot`).
+
+        facet_id : typing.Optional[str]
+            Filter to a specific facet id.
+
+        facet_name : typing.Optional[str]
+            Filter by facet name (case-insensitive).
+
+        topic_stable_id : typing.Optional[str]
+            Filter to a specific topic stable id.
+
+        topic_name : typing.Optional[str]
+            Filter by topic name (case-insensitive).
+
+        trace_id : typing.Optional[str]
+            Filter to a specific trace id.
+
+        status : typing.Optional[str]
+            Filter by assignment status (`assigned` or `outlier`).
 
         filter : typing.Optional[str]
             JSON array of filter conditions, for example `[{"type":"stringOptions","column":"topicName","operator":"any of","value":["Refunds"]}]`.
@@ -555,6 +721,15 @@ class TopicsClient:
         _response = self._raw_client.list_assignments(
             from_timestamp=from_timestamp,
             to_timestamp=to_timestamp,
+            map_id=map_id,
+            map_name=map_name,
+            map_kind=map_kind,
+            facet_id=facet_id,
+            facet_name=facet_name,
+            topic_stable_id=topic_stable_id,
+            topic_name=topic_name,
+            trace_id=trace_id,
+            status=status,
             filter=filter,
             order_by=order_by,
             limit=limit,
@@ -579,9 +754,148 @@ class AsyncTopicsClient:
         """
         return self._raw_client
 
+    async def list_maps(
+        self,
+        *,
+        kind: typing.Optional[TopicMapKind] = None,
+        name: typing.Optional[str] = None,
+        enabled: typing.Optional[bool] = None,
+        status: typing.Optional[str] = None,
+        filter: typing.Optional[str] = None,
+        page: typing.Optional[int] = None,
+        limit: typing.Optional[int] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> TopicMapList:
+        """
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        List the project's topic maps: both continuous live maps (`live_<id>`)
+        and one-off snapshot analyses (`snapshot_<id>`). Each map selects traces
+        with a filter and clusters them across its configured facets.
+
+        Top-level query parameters (`kind`, `name`, `enabled`, `status`) are
+        ANDed with `filter`. `filter` is a JSON array of filter conditions
+        combined with AND. String matching is case-insensitive. Columns: `id`
+        (stringOptions), `kind` (stringOptions), `name` (string,
+        stringOptions), `enabled` (boolean), `status` (stringOptions).
+
+        Parameters
+        ----------
+        kind : typing.Optional[TopicMapKind]
+            Filter by map kind (`live` or `snapshot`).
+
+        name : typing.Optional[str]
+            Filter by map name (case-insensitive).
+
+        enabled : typing.Optional[bool]
+            Filter live maps by whether automatic processing is enabled.
+
+        status : typing.Optional[str]
+            Filter snapshots by execution status (`queued`, `running`, `completed`, `completed_with_errors`, `failed`).
+
+        filter : typing.Optional[str]
+            JSON array of filter conditions, for example `[{"type":"string","column":"name","operator":"contains","value":"support"}]`.
+
+        page : typing.Optional[int]
+            1-based page number. Defaults to `1`.
+
+        limit : typing.Optional[int]
+            Maximum number of items per page. Defaults to `50`, at most `100`.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        TopicMapList
+
+        Examples
+        --------
+        import asyncio
+
+        from langfuse import AsyncLangfuseAPI
+
+        client = AsyncLangfuseAPI(
+            x_langfuse_sdk_name="YOUR_X_LANGFUSE_SDK_NAME",
+            x_langfuse_sdk_version="YOUR_X_LANGFUSE_SDK_VERSION",
+            x_langfuse_public_key="YOUR_X_LANGFUSE_PUBLIC_KEY",
+            username="YOUR_USERNAME",
+            password="YOUR_PASSWORD",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.unstable.topics.list_maps()
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.list_maps(
+            kind=kind,
+            name=name,
+            enabled=enabled,
+            status=status,
+            filter=filter,
+            page=page,
+            limit=limit,
+            request_options=request_options,
+        )
+        return _response.data
+
+    async def get_map(
+        self, map_id: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> TopicMap:
+        """
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Get one topic map by id (`live_<id>` for a live map or `snapshot_<id>` for a snapshot).
+
+        Parameters
+        ----------
+        map_id : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        TopicMap
+
+        Examples
+        --------
+        import asyncio
+
+        from langfuse import AsyncLangfuseAPI
+
+        client = AsyncLangfuseAPI(
+            x_langfuse_sdk_name="YOUR_X_LANGFUSE_SDK_NAME",
+            x_langfuse_sdk_version="YOUR_X_LANGFUSE_SDK_VERSION",
+            x_langfuse_public_key="YOUR_X_LANGFUSE_PUBLIC_KEY",
+            username="YOUR_USERNAME",
+            password="YOUR_PASSWORD",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.unstable.topics.get_map(
+                map_id="mapId",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.get_map(
+            map_id, request_options=request_options
+        )
+        return _response.data
+
     async def list_facets(
         self,
         *,
+        name: typing.Optional[str] = None,
+        active: typing.Optional[bool] = None,
         filter: typing.Optional[str] = None,
         page: typing.Optional[int] = None,
         limit: typing.Optional[int] = None,
@@ -590,10 +904,10 @@ class AsyncTopicsClient:
         """
         Unstable: Topics is in public beta. The shape may change without notice.
 
-        List the project's Topics facets. Only active facets (run by a Topics
-        rule, or all facets if the project has no rule) are returned unless
-        `filter` contains an `active` condition.
+        List the project's Topics facets. Only active facets (included in a
+        live map) are returned unless `active` is passed or `filter` contains an `active` condition.
 
+        Top-level query parameters (`name`, `active`) are ANDed with `filter`.
         `filter` is a JSON array of filter conditions combined with AND.
         String matching is case-insensitive. Columns: `id` (stringOptions),
         `name` (string, stringOptions), `description` (string), `isBuiltIn`
@@ -601,6 +915,12 @@ class AsyncTopicsClient:
 
         Parameters
         ----------
+        name : typing.Optional[str]
+            Filter by facet name (case-insensitive).
+
+        active : typing.Optional[bool]
+            Filter by whether the facet is active in at least one live map.
+
         filter : typing.Optional[str]
             JSON array of filter conditions, for example `[{"type":"string","column":"name","operator":"contains","value":"issue"}]`.
 
@@ -640,7 +960,12 @@ class AsyncTopicsClient:
         asyncio.run(main())
         """
         _response = await self._raw_client.list_facets(
-            filter=filter, page=page, limit=limit, request_options=request_options
+            name=name,
+            active=active,
+            filter=filter,
+            page=page,
+            limit=limit,
+            request_options=request_options,
         )
         return _response.data
 
@@ -697,6 +1022,11 @@ class AsyncTopicsClient:
         *,
         from_timestamp: typing.Optional[dt.datetime] = None,
         to_timestamp: typing.Optional[dt.datetime] = None,
+        map_id: typing.Optional[str] = None,
+        map_name: typing.Optional[str] = None,
+        map_kind: typing.Optional[TopicMapKind] = None,
+        facet_id: typing.Optional[str] = None,
+        facet_name: typing.Optional[str] = None,
         filter: typing.Optional[str] = None,
         order_by: typing.Optional[TopicsOrderBy] = None,
         page: typing.Optional[int] = None,
@@ -706,27 +1036,52 @@ class AsyncTopicsClient:
         """
         Unstable: Topics is in public beta. The shape may change without notice.
 
-        List the topics of each active facet's live map, with
-        the number of traces currently assigned to each topic in the window.
-        Retired topics are not listed. `facets` holds per-facet trace counts
-        by topic status.
+        List the topics of each matched map's current serving runs, with the
+        number of traces currently assigned to each topic in the window.
+        Retired topics are not listed. `facets` holds per-(map, facet) trace
+        counts by topic status.
 
-        The window applies to the trace start time. It defaults to the last
-        7 days and can span at most 93 days.
+        When no map filter (`mapId`, `mapName`, `mapKind`) is passed, defaults
+        to all live maps only. `mapName` searches both live maps and snapshots
+        and returns results for all matching maps. `mapName` and `mapKind`
+        match at most the newest 100 snapshots; pass `mapId` for older ones.
 
-        `filter` is a JSON array of filter conditions combined with AND.
-        String matching is case-insensitive. Columns: `facetId`
-        (stringOptions), `facetName` (string, stringOptions), `ruleId`
-        (stringOptions), `stableId` (stringOptions), `name` (string, stringOptions).
-        Facet and rule conditions also restrict `facets`.
+        The window applies to the trace start time. It defaults to the last 7
+        days for live maps (at most 30 days) or each snapshot's fixed window
+        when querying snapshots. When matched maps use different windows and
+        no explicit timestamps are passed, top-level `window` is `null` and
+        each entry in `facets` carries its own `window`.
+
+        Top-level query parameters (`mapId`, `mapName`, `mapKind`, `facetId`,
+        `facetName`) are ANDed with `filter`. `filter` is a JSON array of
+        filter conditions combined with AND. String matching is
+        case-insensitive. Columns: `mapId` (stringOptions), `mapKind`
+        (stringOptions), `mapName` (string, stringOptions), `facetId`
+        (stringOptions), `facetName` (string, stringOptions), `stableId`
+        (stringOptions), `name` (string, stringOptions).
 
         Parameters
         ----------
         from_timestamp : typing.Optional[dt.datetime]
-            Start of the window (trace start time, inclusive). Defaults to 7 days before `toTimestamp`.
+            Start of the window (trace start time, inclusive). Defaults to 7 days before `toTimestamp` for live maps, or the snapshot's fixed window.
 
         to_timestamp : typing.Optional[dt.datetime]
-            End of the window (trace start time, exclusive). Defaults to now.
+            End of the window (trace start time, exclusive). Defaults to now for live maps, or the snapshot's fixed window.
+
+        map_id : typing.Optional[str]
+            Scope to a specific topic map (`live_<id>` or `snapshot_<id>`).
+
+        map_name : typing.Optional[str]
+            Scope by map name (case-insensitive). Searches both live maps and snapshots.
+
+        map_kind : typing.Optional[TopicMapKind]
+            Scope by map kind (`live` or `snapshot`).
+
+        facet_id : typing.Optional[str]
+            Filter to a specific facet id.
+
+        facet_name : typing.Optional[str]
+            Filter by facet name (case-insensitive).
 
         filter : typing.Optional[str]
             JSON array of filter conditions, for example `[{"type":"stringOptions","column":"facetName","operator":"any of","value":["Issues"]}]`.
@@ -772,6 +1127,11 @@ class AsyncTopicsClient:
         _response = await self._raw_client.list(
             from_timestamp=from_timestamp,
             to_timestamp=to_timestamp,
+            map_id=map_id,
+            map_name=map_name,
+            map_kind=map_kind,
+            facet_id=facet_id,
+            facet_name=facet_name,
             filter=filter,
             order_by=order_by,
             page=page,
@@ -786,23 +1146,36 @@ class AsyncTopicsClient:
         *,
         from_timestamp: typing.Optional[dt.datetime] = None,
         to_timestamp: typing.Optional[dt.datetime] = None,
+        map_id: typing.Optional[str] = None,
+        map_name: typing.Optional[str] = None,
+        map_kind: typing.Optional[TopicMapKind] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> TopicWithStatus:
         """
         Unstable: Topics is in public beta. The shape may change without notice.
 
-        Get one topic of a facet's current map by its stable id. Retired
-        topics are not found.
+        Get one topic by its stable id. Retired topics are not found. When no
+        map filter is passed, searches live maps first and falls back to
+        snapshots.
 
         Parameters
         ----------
         topic_stable_id : str
 
         from_timestamp : typing.Optional[dt.datetime]
-            Start of the window used for `traceCount`. Defaults to 7 days before `toTimestamp`.
+            Start of the window used for `traceCount`. Defaults to 7 days before `toTimestamp` for live maps, or the snapshot's fixed window.
 
         to_timestamp : typing.Optional[dt.datetime]
-            End of the window used for `traceCount`. Defaults to now.
+            End of the window used for `traceCount`. Defaults to now for live maps, or the snapshot's fixed window.
+
+        map_id : typing.Optional[str]
+            Scope to a specific topic map (`live_<id>` or `snapshot_<id>`).
+
+        map_name : typing.Optional[str]
+            Scope by map name (case-insensitive).
+
+        map_kind : typing.Optional[TopicMapKind]
+            Scope by map kind (`live` or `snapshot`).
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -839,119 +1212,10 @@ class AsyncTopicsClient:
             topic_stable_id,
             from_timestamp=from_timestamp,
             to_timestamp=to_timestamp,
+            map_id=map_id,
+            map_name=map_name,
+            map_kind=map_kind,
             request_options=request_options,
-        )
-        return _response.data
-
-    async def list_rules(
-        self,
-        *,
-        filter: typing.Optional[str] = None,
-        page: typing.Optional[int] = None,
-        limit: typing.Optional[int] = None,
-        request_options: typing.Optional[RequestOptions] = None,
-    ) -> TopicRuleList:
-        """
-        Unstable: Topics is in public beta. The shape may change without notice.
-
-        List the project's Topics rules. A rule selects traces with an
-        observation filter and a sampling rate, runs the facets in `facetIds`
-        and keeps its own live topic map.
-
-        `filter` is a JSON array of filter conditions combined with AND.
-        String matching is case-insensitive. Columns: `id` (stringOptions),
-        `name` (string, stringOptions).
-
-        Parameters
-        ----------
-        filter : typing.Optional[str]
-            JSON array of filter conditions, for example `[{"type":"string","column":"name","operator":"contains","value":"support"}]`.
-
-        page : typing.Optional[int]
-            1-based page number. Defaults to `1`.
-
-        limit : typing.Optional[int]
-            Maximum number of items per page. Defaults to `50`, at most `100`.
-
-        request_options : typing.Optional[RequestOptions]
-            Request-specific configuration.
-
-        Returns
-        -------
-        TopicRuleList
-
-        Examples
-        --------
-        import asyncio
-
-        from langfuse import AsyncLangfuseAPI
-
-        client = AsyncLangfuseAPI(
-            x_langfuse_sdk_name="YOUR_X_LANGFUSE_SDK_NAME",
-            x_langfuse_sdk_version="YOUR_X_LANGFUSE_SDK_VERSION",
-            x_langfuse_public_key="YOUR_X_LANGFUSE_PUBLIC_KEY",
-            username="YOUR_USERNAME",
-            password="YOUR_PASSWORD",
-            base_url="https://yourhost.com/path/to/api",
-        )
-
-
-        async def main() -> None:
-            await client.unstable.topics.list_rules()
-
-
-        asyncio.run(main())
-        """
-        _response = await self._raw_client.list_rules(
-            filter=filter, page=page, limit=limit, request_options=request_options
-        )
-        return _response.data
-
-    async def get_rule(
-        self, rule_id: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> TopicRule:
-        """
-        Unstable: Topics is in public beta. The shape may change without notice.
-
-        Get one Topics rule by id.
-
-        Parameters
-        ----------
-        rule_id : str
-
-        request_options : typing.Optional[RequestOptions]
-            Request-specific configuration.
-
-        Returns
-        -------
-        TopicRule
-
-        Examples
-        --------
-        import asyncio
-
-        from langfuse import AsyncLangfuseAPI
-
-        client = AsyncLangfuseAPI(
-            x_langfuse_sdk_name="YOUR_X_LANGFUSE_SDK_NAME",
-            x_langfuse_sdk_version="YOUR_X_LANGFUSE_SDK_VERSION",
-            x_langfuse_public_key="YOUR_X_LANGFUSE_PUBLIC_KEY",
-            username="YOUR_USERNAME",
-            password="YOUR_PASSWORD",
-            base_url="https://yourhost.com/path/to/api",
-        )
-
-
-        async def main() -> None:
-            await client.unstable.topics.get_rule(
-                rule_id="ruleId",
-            )
-
-
-        asyncio.run(main())
-        """
-        _response = await self._raw_client.get_rule(
-            rule_id, request_options=request_options
         )
         return _response.data
 
@@ -960,6 +1224,16 @@ class AsyncTopicsClient:
         *,
         from_timestamp: typing.Optional[dt.datetime] = None,
         to_timestamp: typing.Optional[dt.datetime] = None,
+        map_id: typing.Optional[str] = None,
+        map_name: typing.Optional[str] = None,
+        map_kind: typing.Optional[TopicMapKind] = None,
+        facet_id: typing.Optional[str] = None,
+        facet_name: typing.Optional[str] = None,
+        topic_stable_id: typing.Optional[str] = None,
+        topic_name: typing.Optional[str] = None,
+        trace_id: typing.Optional[str] = None,
+        state: typing.Optional[str] = None,
+        assignment_status: typing.Optional[str] = None,
         filter: typing.Optional[str] = None,
         truncate_summaries: typing.Optional[bool] = None,
         order_by: typing.Optional[TopicResultsOrderBy] = None,
@@ -971,49 +1245,70 @@ class AsyncTopicsClient:
         Unstable: Topics is in public beta. The shape may change without notice.
 
         List the current Topics summary per trace and facet: what the trace
-        is about from the facet's perspective. Summaries are shared by all
-        rules. A trace that was re-summarized lists only its latest summary.
+        is about from the facet's perspective. A trace that was re-summarized
+        lists only its latest summary.
 
-        The window applies to the trace start time. It defaults to the last
-        7 days and can span at most 30 days, starting no earlier than the
-        plan's data access window. Without `fromTimestamp` and `toTimestamp`,
-        a `traceId` `any of` filter reads the listed traces at their own start
-        time within the last 93 days. Rows are ordered by trace start time.
+        The window applies to the trace start time. It defaults to the last 7
+        days for live maps (at most 30 days, floored by the plan's data access
+        window) or each snapshot's fixed window when querying snapshots.
+        Without `fromTimestamp` and `toTimestamp`, a `traceId` filter reads
+        the listed traces at their own start time within the last 93 days.
+        Without timestamps, matched maps must share one window; maps with
+        different windows (for example several snapshots) return 400
+        `invalid_query` with the candidate `mapId`s. `mapName` and `mapKind`
+        match at most the newest 100 snapshots; pass `mapId` for older ones.
 
         Each request scans a bounded number of candidate rows. A page shorter
         than `limit` (even an empty one) with a `meta.cursor` does not
         indicate completion; continue with the cursor until it is null.
 
-        Only active facets (attached to a Topics rule, or all facets if the
-        project has no rule) are read. Traces Topics never processed are not
-        listed.
-
-        `filter` is a JSON array of filter conditions combined with AND, with
-        at most 100 `traceId` values. Columns: `traceId`, `facetId`, `facetName`, `ruleId`, `environment`
-        (stringOptions), `timestamp`, `createdAt` (datetime), `state`,
+        Top-level query parameters (`mapId`, `mapName`, `mapKind`, `facetId`,
+        `facetName`, `topicStableId`, `topicName`, `traceId`, `state`,
+        `assignmentStatus`) are ANDed with `filter`. `filter` is a JSON array
+        of filter conditions combined with AND, with at most 100 `traceId`
+        values. Columns: `traceId`, `mapId`, `mapKind`, `mapName`, `facetId`,
+        `facetName`, `environment` (stringOptions; `mapName` also supports
+        string), `timestamp`, `createdAt` (datetime), `state`,
         `topicStableId`, `topicName` (stringOptions), `assignmentStatus`
-        (stringOptions, `any of` only). An unknown `topicName` matches nothing under `any of`
-        and is ignored under `none of`.
-
-        `state` values: `complete` (summarized), `not_applicable` (the facet
-        does not apply to the trace), `insufficient_input` (too little input
-        to summarize), `empty_input` (no usable text in the trace),
-        `input_too_large` (trace text exceeded the Topics input limit).
-        `assignmentStatus` values: `assigned`, `outlier` (no
-        topic fits), `awaiting_map` (summarized, not yet assigned).
-
-        Common questions:
-        - Summaries of specific traces: `traceId` `any of` the trace ids.
-        - Summaries of a topic's traces: `topicStableId` or `topicName`.
-        - Traces without a topic yet: `assignmentStatus` `any of` `["awaiting_map", "outlier"]`.
+        (stringOptions, `any of` only).
 
         Parameters
         ----------
         from_timestamp : typing.Optional[dt.datetime]
-            Start of the window (trace start time, inclusive). Defaults to 7 days before `toTimestamp`.
+            Start of the window (trace start time, inclusive). Defaults to 7 days before `toTimestamp` for live maps, or the snapshot's fixed window.
 
         to_timestamp : typing.Optional[dt.datetime]
-            End of the window (trace start time, exclusive). Defaults to now.
+            End of the window (trace start time, exclusive). Defaults to now for live maps, or the snapshot's fixed window.
+
+        map_id : typing.Optional[str]
+            Scope to a specific topic map (`live_<id>` or `snapshot_<id>`).
+
+        map_name : typing.Optional[str]
+            Scope by map name (case-insensitive). Searches both live maps and snapshots.
+
+        map_kind : typing.Optional[TopicMapKind]
+            Scope by map kind (`live` or `snapshot`).
+
+        facet_id : typing.Optional[str]
+            Filter to a specific facet id.
+
+        facet_name : typing.Optional[str]
+            Filter by facet name (case-insensitive).
+
+        topic_stable_id : typing.Optional[str]
+            Filter to a specific topic stable id.
+
+        topic_name : typing.Optional[str]
+            Filter by topic name (case-insensitive).
+
+        trace_id : typing.Optional[str]
+            Filter to a specific trace id.
+
+        state : typing.Optional[str]
+            Filter by summary state (`complete`, `not_applicable`, `insufficient_input`, `empty_input`, `input_too_large`).
+
+        assignment_status : typing.Optional[str]
+            Filter by assignment status (`assigned`, `outlier`, `awaiting_map`).
 
         filter : typing.Optional[str]
             JSON array of filter conditions, for example `[{"type":"stringOptions","column":"traceId","operator":"any of","value":["<trace id>"]}]`.
@@ -1062,6 +1357,16 @@ class AsyncTopicsClient:
         _response = await self._raw_client.list_summaries(
             from_timestamp=from_timestamp,
             to_timestamp=to_timestamp,
+            map_id=map_id,
+            map_name=map_name,
+            map_kind=map_kind,
+            facet_id=facet_id,
+            facet_name=facet_name,
+            topic_stable_id=topic_stable_id,
+            topic_name=topic_name,
+            trace_id=trace_id,
+            state=state,
+            assignment_status=assignment_status,
             filter=filter,
             truncate_summaries=truncate_summaries,
             order_by=order_by,
@@ -1076,6 +1381,15 @@ class AsyncTopicsClient:
         *,
         from_timestamp: typing.Optional[dt.datetime] = None,
         to_timestamp: typing.Optional[dt.datetime] = None,
+        map_id: typing.Optional[str] = None,
+        map_name: typing.Optional[str] = None,
+        map_kind: typing.Optional[TopicMapKind] = None,
+        facet_id: typing.Optional[str] = None,
+        facet_name: typing.Optional[str] = None,
+        topic_stable_id: typing.Optional[str] = None,
+        topic_name: typing.Optional[str] = None,
+        trace_id: typing.Optional[str] = None,
+        status: typing.Optional[str] = None,
         filter: typing.Optional[str] = None,
         order_by: typing.Optional[TopicResultsOrderBy] = None,
         limit: typing.Optional[int] = None,
@@ -1085,43 +1399,69 @@ class AsyncTopicsClient:
         """
         Unstable: Topics is in public beta. The shape may change without notice.
 
-        List the current topic per trace, facet and rule on each rule's live
-        map: `assigned` with its topic, or `outlier` when no topic fits.
-        Summarized traces that are not assigned yet are not listed; find
-        them through `GET /topic-summaries` with `assignmentStatus`.
+        List the current topic assignment per trace, facet, and map:
+        `assigned` with its topic, or `outlier` when no topic fits. Defaults
+        to all live maps unless `mapId`, `mapName`, or `mapKind` targets a
+        snapshot. Summarized traces that are not assigned yet are not listed;
+        find them through `GET /topic-summaries` with `assignmentStatus`.
 
-        The window applies to the trace start time. It defaults to the last
-        7 days and can span at most 30 days, starting no earlier than the
-        plan's data access window. Without `fromTimestamp` and `toTimestamp`,
-        a `traceId` `any of` filter reads the listed traces at their own start
-        time within the last 93 days. Rows are ordered by trace start time.
+        The window applies to the trace start time. It defaults to the last 7
+        days for live maps (at most 30 days, floored by the plan's data access
+        window) or each snapshot's fixed window when querying snapshots.
+        Without `fromTimestamp` and `toTimestamp`, a `traceId` filter reads
+        the listed traces at their own start time within the last 93 days.
+        Without timestamps, matched maps must share one window; maps with
+        different windows (for example several snapshots) return 400
+        `invalid_query` with the candidate `mapId`s. `mapName` and `mapKind`
+        match at most the newest 100 snapshots; pass `mapId` for older ones.
 
         Each request scans a bounded number of candidate rows. A page shorter
         than `limit` (even an empty one) with a `meta.cursor` does not
         indicate completion; continue with the cursor until it is null.
 
-        Only active facets (attached to a Topics rule, or all facets if the
-        project has no rule) are read. Traces Topics never processed are not
-        listed.
-
-        `filter` is a JSON array of filter conditions combined with AND, with
-        at most 100 `traceId` values. Columns: `traceId`, `facetId`, `facetName`, `ruleId`, `environment`,
-        `topicStableId`, `topicName` (stringOptions), `status` (stringOptions,
-        `any of` only: `assigned`, `outlier`), `timestamp`, `createdAt` (datetime). An
-        unknown `topicName` matches nothing under `any of` and is ignored
-        under `none of`.
-
-        Common questions:
-        - Topics of specific traces: `traceId` `any of` the trace ids.
-        - Traces in a topic: `topicStableId` or `topicName`.
+        Top-level query parameters (`mapId`, `mapName`, `mapKind`, `facetId`,
+        `facetName`, `topicStableId`, `topicName`, `traceId`, `status`) are
+        ANDed with `filter`. `filter` is a JSON array of filter conditions
+        combined with AND, with at most 100 `traceId` values. Columns:
+        `traceId`, `mapId`, `mapKind`, `mapName`, `facetId`, `facetName`,
+        `environment`, `topicStableId`, `topicName` (stringOptions; `mapName`
+        also supports string), `status` (stringOptions, `any of` only:
+        `assigned`, `outlier`), `timestamp`, `createdAt` (datetime).
 
         Parameters
         ----------
         from_timestamp : typing.Optional[dt.datetime]
-            Start of the window (trace start time, inclusive). Defaults to 7 days before `toTimestamp`.
+            Start of the window (trace start time, inclusive). Defaults to 7 days before `toTimestamp` for live maps, or the snapshot's fixed window.
 
         to_timestamp : typing.Optional[dt.datetime]
-            End of the window (trace start time, exclusive). Defaults to now.
+            End of the window (trace start time, exclusive). Defaults to now for live maps, or the snapshot's fixed window.
+
+        map_id : typing.Optional[str]
+            Scope to a specific topic map (`live_<id>` or `snapshot_<id>`).
+
+        map_name : typing.Optional[str]
+            Scope by map name (case-insensitive). Searches both live maps and snapshots.
+
+        map_kind : typing.Optional[TopicMapKind]
+            Scope by map kind (`live` or `snapshot`).
+
+        facet_id : typing.Optional[str]
+            Filter to a specific facet id.
+
+        facet_name : typing.Optional[str]
+            Filter by facet name (case-insensitive).
+
+        topic_stable_id : typing.Optional[str]
+            Filter to a specific topic stable id.
+
+        topic_name : typing.Optional[str]
+            Filter by topic name (case-insensitive).
+
+        trace_id : typing.Optional[str]
+            Filter to a specific trace id.
+
+        status : typing.Optional[str]
+            Filter by assignment status (`assigned` or `outlier`).
 
         filter : typing.Optional[str]
             JSON array of filter conditions, for example `[{"type":"stringOptions","column":"topicName","operator":"any of","value":["Refunds"]}]`.
@@ -1167,6 +1507,15 @@ class AsyncTopicsClient:
         _response = await self._raw_client.list_assignments(
             from_timestamp=from_timestamp,
             to_timestamp=to_timestamp,
+            map_id=map_id,
+            map_name=map_name,
+            map_kind=map_kind,
+            facet_id=facet_id,
+            facet_name=facet_name,
+            topic_stable_id=topic_stable_id,
+            topic_name=topic_name,
+            trace_id=trace_id,
+            status=status,
             filter=filter,
             order_by=order_by,
             limit=limit,
