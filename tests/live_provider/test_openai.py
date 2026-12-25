@@ -1454,9 +1454,9 @@ def test_response_api_reasoning(openai):
 
     client.responses.create(
         name=generation_name,
-        model="gpt-5-nano",
+        model="gpt-6-luna",
         input="How much wood would a woodchuck chuck?",
-        reasoning={"effort": "minimal"},
+        reasoning={"effort": "low"},
     )
     langfuse.flush()
 
@@ -1467,7 +1467,7 @@ def test_response_api_reasoning(openai):
     assert generationData.name == generation_name
     assert generation[0].input == "How much wood would a woodchuck chuck?"
     assert generationData.type == "GENERATION"
-    assert "gpt-5-nano" in generationData.model
+    assert "gpt-6-luna" in generationData.model
     assert generationData.start_time is not None
     assert generationData.end_time is not None
     assert generationData.start_time < generationData.end_time

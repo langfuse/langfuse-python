@@ -10,7 +10,7 @@ from ....core.serialization import FieldMetadata
 
 class TopicStatusCounts(UniversalBaseModel):
     """
-    Traces in the window by their current result for one facet.
+    Traces in the window by their current result for one map and facet.
     """
 
     assigned: int
