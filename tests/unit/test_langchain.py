@@ -1309,3 +1309,69 @@ def test_bind_tools_tool_definitions_stay_in_openai_format(
     assert tool_definition["type"] == "function"
     assert tool_definition["function"]["name"] == "example_tool"
     assert "query" in tool_definition["function"]["parameters"]["properties"]
+
+
+def test_on_llm_start_single_prompt_with_tools_records_generation(
+    langfuse_memory_client, get_span, json_attr
+):
+    from langchain_core.outputs import Generation, LLMResult
+
+    handler = CallbackHandler()
+    run_id = uuid4()
+
+    with langfuse_memory_client.start_as_current_observation(name="parent"):
+        handler.on_llm_start(
+            {"id": ["test", "FakeLLM"]},
+            ["hello"],
+            run_id=run_id,
+            invocation_params={"tools": [_make_example_tool()]},
+        )
+        handler.on_llm_end(
+            LLMResult(
+                generations=[[Generation(text="world")]],
+                llm_output={"model_name": "test-model"},
+            ),
+            run_id=run_id,
+        )
+
+    langfuse_memory_client.flush()
+    generation_span = get_span("FakeLLM")
+    input_value = json_attr(
+        generation_span, LangfuseOtelSpanAttributes.OBSERVATION_INPUT
+    )
+    assert input_value[0] == "hello"
+    assert input_value[1]["role"] == "tool"
+    assert input_value[1]["content"]["function"]["name"] == "example_tool"
+
+
+def test_on_llm_start_multiple_prompts_with_tools_does_not_mutate_caller_list(
+    langfuse_memory_client, get_span, json_attr
+):
+    from langchain_core.outputs import Generation, LLMResult
+
+    handler = CallbackHandler()
+    run_id = uuid4()
+    prompts = ["first prompt", "second prompt"]
+
+    with langfuse_memory_client.start_as_current_observation(name="parent"):
+        handler.on_llm_start(
+            {"id": ["test", "FakeLLM"]},
+            prompts,
+            run_id=run_id,
+            invocation_params={"tools": [_make_example_tool()]},
+        )
+        handler.on_llm_end(
+            LLMResult(
+                generations=[[Generation(text="done")]],
+                llm_output={"model_name": "test-model"},
+            ),
+            run_id=run_id,
+        )
+
+    langfuse_memory_client.flush()
+    assert prompts == ["first prompt", "second prompt"]
+    input_value = json_attr(
+        get_span("FakeLLM"), LangfuseOtelSpanAttributes.OBSERVATION_INPUT
+    )
+    assert input_value[:2] == ["first prompt", "second prompt"]
+    assert input_value[2]["role"] == "tool"

@@ -1181,11 +1181,14 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
         try:
             tools = kwargs.get("invocation_params", {}).get("tools", None)
             if tools and isinstance(tools, list):
-                prompts.extend(
-                    [
-                        {"role": "tool", "content": _normalize_tool_definition(tool)}
-                        for tool in tools
-                    ]
+                tool_entries = [
+                    {"role": "tool", "content": _normalize_tool_definition(tool)}
+                    for tool in tools
+                ]
+                prompts = (
+                    [*prompts, *tool_entries]
+                    if isinstance(prompts, list)
+                    else [prompts, *tool_entries]
                 )
 
             model_name = self._parse_model_and_log_errors(
