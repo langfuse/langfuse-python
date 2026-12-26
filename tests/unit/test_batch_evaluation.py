@@ -414,6 +414,46 @@ async def test_duplicate_rows_for_one_observation_are_evaluated_once():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("trace_id", "expected_rate"), [("trace-2", "100.0%"), (None, "50.0%")]
+)
+async def test_success_rate_excludes_duplicate_rows(trace_id, expected_rate):
+    runner, _, _ = make_runner(
+        [
+            make_observation(1),
+            make_observation(1),
+            make_observation(2, trace_id=trace_id),
+        ]
+    )
+
+    result = await run(runner)
+
+    assert result.total_items_fetched == 3
+    summary = str(result)
+    assert f"Success rate: {expected_rate}" in summary
+    assert "Items skipped: 1" in summary
+
+
+@pytest.mark.asyncio
+async def test_resume_with_only_a_skipped_row_has_no_success_rate():
+    observation = make_observation(1)
+    runner, _, _ = make_runner([observation])
+    token = BatchEvaluationResumeToken(
+        filter=None,
+        last_processed_timestamp=observation.start_time.isoformat(),
+        last_processed_id=observation.id,
+        items_processed=1,
+    )
+
+    result = await run(runner, resume_from=token)
+
+    assert result.total_items_fetched == 1
+    summary = str(result)
+    assert "Success rate:" not in summary
+    assert "Items skipped: 1" in summary
+
+
+@pytest.mark.asyncio
 async def test_resume_skips_duplicate_rows_split_across_the_page_boundary():
     duplicate = make_observation(2).model_copy(
         update={"updated_at": BASE_TIME + timedelta(hours=1)}
