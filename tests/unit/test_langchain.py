@@ -1,4 +1,5 @@
 import importlib
+import json
 from contextvars import copy_context
 from unittest.mock import patch
 from uuid import uuid4
@@ -13,11 +14,14 @@ from langchain_core.messages import (
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.outputs import ChatGeneration, ChatResult, Generation, LLMResult
 from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.runnables import RunnableLambda
 from langchain_core.tools import StructuredTool
 from langchain_openai import ChatOpenAI, OpenAI
 from opentelemetry import context as otel_context
+from opentelemetry.sdk.trace import TracerProvider
 from pydantic import BaseModel, Field
 
+from langfuse import Langfuse
 from langfuse._client.attributes import LangfuseOtelSpanAttributes
 from langfuse.langchain import CallbackHandler
 from langfuse.langchain.utils import _normalize_tool_definition
@@ -336,6 +340,31 @@ async def test_root_chain_metadata_propagates_session_id_to_children_on_ainvoke(
         assert (
             span.attributes[LangfuseOtelSpanAttributes.TRACE_USER_ID] == "async-user"
         ), span_name
+
+
+def test_handler_attached_only_to_a_subchain_releases_run_state(
+    memory_exporter, get_span
+):
+    client = Langfuse(
+        public_key=uuid4().hex,
+        secret_key=uuid4().hex,
+        tracer_provider=TracerProvider(),
+        span_exporter=memory_exporter,
+    )
+    handler = CallbackHandler()
+    parser = StrOutputParser() | RunnableLambda(json.loads)
+    chain = RunnableLambda(str.strip) | parser.with_config(callbacks=[handler])
+
+    assert chain.invoke(json.dumps(__name__)) == __name__
+    client.flush()
+    _assert_parent_child(get_span("RunnableSequence"), get_span("StrOutputParser"))
+    assert not handler._run_states
+    assert not handler._root_run_states
+
+    with pytest.raises(json.JSONDecodeError):
+        chain.invoke(__name__)
+    assert not handler._run_states
+    assert not handler._root_run_states
 
 
 def test_child_run_keeps_attributes_propagated_in_its_own_context(
