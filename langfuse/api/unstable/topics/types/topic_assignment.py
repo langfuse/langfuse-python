@@ -9,6 +9,7 @@ from ....core.pydantic_utilities import UniversalBaseModel
 from ....core.serialization import FieldMetadata
 from .topic_assignment_status import TopicAssignmentStatus
 from .topic_assignment_topic import TopicAssignmentTopic
+from .topic_map_kind import TopicMapKind
 
 
 class TopicAssignment(UniversalBaseModel):
@@ -21,24 +22,38 @@ class TopicAssignment(UniversalBaseModel):
     facet_id: typing_extensions.Annotated[str, FieldMetadata(alias="facetId")]
     facet_name: typing_extensions.Annotated[str, FieldMetadata(alias="facetName")]
     facet_version: typing_extensions.Annotated[int, FieldMetadata(alias="facetVersion")]
-    rule_id: typing_extensions.Annotated[
-        typing.Optional[str], FieldMetadata(alias="ruleId")
+    map_id: typing_extensions.Annotated[str, FieldMetadata(alias="mapId")] = (
+        pydantic.Field()
+    )
+    """
+    Prefixed id of the map (`live_<id>` or `snapshot_<id>`) that produced this assignment.
+    """
+
+    map_kind: typing_extensions.Annotated[
+        TopicMapKind, FieldMetadata(alias="mapKind")
+    ] = pydantic.Field()
+    """
+    Kind of the map (`live` or `snapshot`).
+    """
+
+    map_name: typing_extensions.Annotated[str, FieldMetadata(alias="mapName")] = (
+        pydantic.Field()
+    )
+    """
+    Name of the map.
+    """
+
+    clustering_run_id: typing_extensions.Annotated[
+        typing.Optional[str], FieldMetadata(alias="clusteringRunId")
     ] = pydantic.Field(default=None)
     """
-    The rule whose map assigned the trace. Null when the project has no rule.
+    Id of the clustering run that assigned the trace.
     """
 
     status: TopicAssignmentStatus
     topic: typing.Optional[TopicAssignmentTopic] = pydantic.Field(default=None)
     """
     Set when `status` is `assigned`.
-    """
-
-    map_id: typing_extensions.Annotated[
-        typing.Optional[str], FieldMetadata(alias="mapId")
-    ] = pydantic.Field(default=None)
-    """
-    The map that assigned the trace.
     """
 
     created_at: typing_extensions.Annotated[
