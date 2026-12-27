@@ -303,6 +303,25 @@ def test_enum_with_non_finite_float_value():
     assert _strict_loads(serializer.encode(NonFiniteEnum.INF)) == "Infinity"
 
 
+def test_numpy_extended_precision_scalars():
+    np = pytest.importorskip("numpy")
+    serializer = EventSerializer()
+
+    scalar = np.longdouble("1.234567890123456789")
+    complex_scalar = np.clongdouble(1 + 2j)
+    values = np.array([scalar, np.nan, np.inf, -np.inf], dtype=np.longdouble)
+
+    assert _strict_loads(serializer.encode(scalar)) == str(scalar)
+    assert _strict_loads(serializer.encode(complex_scalar)) == str(complex_scalar)
+    assert _strict_loads(serializer.encode(values)) == [
+        str(scalar),
+        "NaN",
+        "Infinity",
+        "-Infinity",
+    ]
+    assert _strict_loads(serializer.encode(np.float64(1.25))) == 1.25
+
+
 def test_numpy_array_and_generic_with_non_finite_floats(monkeypatch):
     # Numpy is an optional runtime dependency; fake the types EventSerializer
     # checks for so the ndarray / generic branches are covered without numpy.

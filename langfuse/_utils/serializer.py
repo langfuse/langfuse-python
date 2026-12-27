@@ -135,7 +135,14 @@ class EventSerializer(JSONEncoder):
             # Check if numpy is available and if the object is a numpy scalar
             # If so, convert it to a Python scalar using the item() method
             if np is not None and isinstance(obj, np.generic):
-                return self.default(obj.item())
+                item = obj.item()
+                if type(item) is obj_type:
+                    # longdouble and clongdouble have no lossless Python scalar
+                    # equivalent, so item() returns another scalar of the same type.
+                    if isinstance(item, np.floating) and not np.isfinite(item):
+                        return self.default(float(item))
+                    return str(item)
+                return self.default(item)
 
             # Check if numpy is available and if the object is a numpy array
             # If so, convert it to a Python list using the tolist() method
