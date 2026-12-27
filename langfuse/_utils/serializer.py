@@ -9,7 +9,7 @@ from dataclasses import asdict, is_dataclass
 from datetime import date, datetime
 from json import JSONEncoder
 from logging import getLogger
-from pathlib import Path
+from pathlib import PurePath
 from typing import Any, Optional
 from uuid import UUID
 
@@ -174,7 +174,7 @@ class EventSerializer(JSONEncoder):
             if isinstance(obj, (date)):
                 return obj.isoformat()
 
-            if isinstance(obj, Path):
+            if isinstance(obj, PurePath):
                 return str(obj)
 
             # 64-bit integers might overflow the JavaScript safe integer range.

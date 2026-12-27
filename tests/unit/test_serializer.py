@@ -4,7 +4,7 @@ import threading
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from enum import Enum
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from uuid import UUID
 
 import httpx
@@ -133,10 +133,17 @@ def test_langfuse_media_reference_without_reference_string_falls_back_to_dict():
     assert json.loads(serializer.encode(ref))["media_id"] == "media-id"
 
 
-def test_path():
-    path = Path("/tmp/test.txt")
+@pytest.mark.parametrize(
+    "path",
+    [
+        Path("/tmp/test.txt"),
+        PurePosixPath("/tmp/test.txt"),
+        PureWindowsPath(r"C:\data\test.txt"),
+    ],
+)
+def test_path(path):
     serializer = EventSerializer()
-    assert serializer.encode(path) == '"/tmp/test.txt"'
+    assert serializer.encode(path) == json.dumps(str(path))
 
 
 def test_tuple_set_frozenset():
