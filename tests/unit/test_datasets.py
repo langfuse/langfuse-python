@@ -1,7 +1,8 @@
 from datetime import datetime, timezone
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
+import httpx
 import pytest
 
 from langfuse._client.client import Langfuse
@@ -13,6 +14,26 @@ from langfuse.api import (
     DatasetStatus,
 )
 from langfuse.media import LangfuseMedia, LangfuseMediaReference
+
+
+@pytest.mark.parametrize("httpx_version", ["0.27.2", "0.28.1"])
+def test_get_dataset_encodes_only_the_path_segment(monkeypatch, httpx_version):
+    monkeypatch.setattr(httpx, "__version__", httpx_version)
+    api = Mock()
+    api.dataset_items.list.return_value = SimpleNamespace(
+        data=[], meta=SimpleNamespace(total_pages=2)
+    )
+    client = object.__new__(Langfuse)
+    client._resources = SimpleNamespace(api=api)
+    name = "folder/QA + 50%"
+
+    client.get_dataset(name, fetch_items_page_size=10)
+
+    api.datasets.get.assert_called_once_with(dataset_name="folder%2FQA%20%2B%2050%25")
+    assert api.dataset_items.list.call_args_list == [
+        call(dataset_name=name, page=1, limit=10, version=None),
+        call(dataset_name=name, page=2, limit=10, version=None),
+    ]
 
 
 @pytest.mark.parametrize(
