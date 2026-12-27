@@ -201,7 +201,7 @@ class LangfuseSpanProcessor(BatchSpanProcessor):
 
             base_url = base_url.rstrip("/")
             endpoint = (
-                f"{base_url}/{traces_export_path}"
+                f"{base_url}/{traces_export_path.lstrip('/')}"
                 if traces_export_path
                 else f"{base_url}/api/public/otel/v1/traces"
             )
