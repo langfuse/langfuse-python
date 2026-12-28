@@ -10,6 +10,7 @@ from ..commons.errors.method_not_allowed_error import MethodNotAllowedError
 from ..commons.errors.not_found_error import NotFoundError
 from ..commons.errors.unauthorized_error import UnauthorizedError
 from ..commons.types.model import Model
+from ..commons.types.model_scope import ModelScope
 from ..commons.types.model_usage_unit import ModelUsageUnit
 from ..commons.types.pricing_tier_input import PricingTierInput
 from ..core.api_error import ApiError
@@ -386,6 +387,7 @@ class RawModelsClient:
         *,
         page: typing.Optional[int] = None,
         limit: typing.Optional[int] = None,
+        scope: typing.Optional[ModelScope] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> HttpResponse[PaginatedModels]:
         """
@@ -398,6 +400,9 @@ class RawModelsClient:
 
         limit : typing.Optional[int]
             limit of items per page
+
+        scope : typing.Optional[ModelScope]
+            Filter models by scope (`PROJECT`, `ORGANIZATION`, or `LANGFUSE`). Returns all visible scopes when omitted.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -412,6 +417,7 @@ class RawModelsClient:
             params={
                 "page": page,
                 "limit": limit,
+                "scope": scope,
             },
             request_options=request_options,
         )
@@ -1047,6 +1053,7 @@ class AsyncRawModelsClient:
         *,
         page: typing.Optional[int] = None,
         limit: typing.Optional[int] = None,
+        scope: typing.Optional[ModelScope] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> AsyncHttpResponse[PaginatedModels]:
         """
@@ -1059,6 +1066,9 @@ class AsyncRawModelsClient:
 
         limit : typing.Optional[int]
             limit of items per page
+
+        scope : typing.Optional[ModelScope]
+            Filter models by scope (`PROJECT`, `ORGANIZATION`, or `LANGFUSE`). Returns all visible scopes when omitted.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -1073,6 +1083,7 @@ class AsyncRawModelsClient:
             params={
                 "page": page,
                 "limit": limit,
+                "scope": scope,
             },
             request_options=request_options,
         )

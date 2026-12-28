@@ -40,6 +40,11 @@ class ApiKeyResponse(UniversalBaseModel):
     Deprecated alias for name. Contains the same value as name.
     """
 
+    role: typing.Optional[str] = pydantic.Field(default=None)
+    """
+    Permission set assigned to the API key. LEGACY_PROJECT_API_KEY if no role was requested.
+    """
+
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(
         extra="allow", frozen=True
     )

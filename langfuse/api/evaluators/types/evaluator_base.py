@@ -66,7 +66,7 @@ class EvaluatorBase(UniversalBaseModel):
         FieldMetadata(alias="evaluationRuleAssignments"),
     ] = pydantic.Field()
     """
-    All modern and legacy evaluation-rule assignments in newest-assignment-first order. Rule-specific mappings are exposed as `variableMappingOverride`; inherited defaults are omitted.
+    All evaluation-rule assignments, including legacy ones, in newest-assignment-first order. Rule-specific mappings are exposed as `variableMappingOverride`; inherited defaults are omitted.
     """
 
     created_at: typing_extensions.Annotated[

@@ -45,7 +45,7 @@ class UpdateDecisionModelEvaluatorRequest(UniversalBaseModel):
         typing.List[PromptVariableMappingInput], FieldMetadata(alias="variableMapping")
     ] = pydantic.Field()
     """
-    Complete replacement mapping from observation data to state keys.
+    Complete replacement mapping from observation or trace data to state keys.
     """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(
