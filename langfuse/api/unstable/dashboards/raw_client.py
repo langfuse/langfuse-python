@@ -243,6 +243,7 @@ class RawDashboardsClient:
         description: typing.Optional[str] = OMIT,
         definition: typing.Optional[DashboardDefinition] = OMIT,
         filters: typing.Optional[typing.Sequence[DashboardWidgetFilter]] = OMIT,
+        default_date_range: typing.Optional[str] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> HttpResponse[Dashboard]:
         """
@@ -257,6 +258,9 @@ class RawDashboardsClient:
         definition : typing.Optional[DashboardDefinition]
 
         filters : typing.Optional[typing.Sequence[DashboardWidgetFilter]]
+
+        default_date_range : typing.Optional[str]
+            The time range the dashboard opens on when its URL has no `dateRange`: a rolling preset (`5m`, `30m`, `1h`, `3h`, `1d`, `7d`, `30d`, `90d`, `1y`) or a fixed `<fromMs>-<toMs>` in Unix milliseconds.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -281,6 +285,7 @@ class RawDashboardsClient:
                     annotation=typing.Sequence[DashboardWidgetFilter],
                     direction="write",
                 ),
+                "defaultDateRange": default_date_range,
             },
             request_options=request_options,
             omit=OMIT,
@@ -628,10 +633,11 @@ class RawDashboardsClient:
         description: typing.Optional[str] = OMIT,
         definition: typing.Optional[DashboardDefinition] = OMIT,
         filters: typing.Optional[typing.Sequence[DashboardWidgetFilter]] = OMIT,
+        default_date_range: typing.Optional[str] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> HttpResponse[Dashboard]:
         """
-        Update a dashboard's name, description, definition, or filters.
+        Update a dashboard's name, description, definition, filters, or default time range.
 
         Parameters
         ----------
@@ -644,6 +650,9 @@ class RawDashboardsClient:
         definition : typing.Optional[DashboardDefinition]
 
         filters : typing.Optional[typing.Sequence[DashboardWidgetFilter]]
+
+        default_date_range : typing.Optional[str]
+            The time range the dashboard opens on when its URL has no `dateRange`: a rolling preset (`5m`, `30m`, `1h`, `3h`, `1d`, `7d`, `30d`, `90d`, `1y`) or a fixed `<fromMs>-<toMs>` in Unix milliseconds. Omit to keep the saved range; `null` removes it.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -668,6 +677,7 @@ class RawDashboardsClient:
                     annotation=typing.Sequence[DashboardWidgetFilter],
                     direction="write",
                 ),
+                "defaultDateRange": default_date_range,
             },
             request_options=request_options,
             omit=OMIT,
@@ -1799,6 +1809,7 @@ class AsyncRawDashboardsClient:
         description: typing.Optional[str] = OMIT,
         definition: typing.Optional[DashboardDefinition] = OMIT,
         filters: typing.Optional[typing.Sequence[DashboardWidgetFilter]] = OMIT,
+        default_date_range: typing.Optional[str] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> AsyncHttpResponse[Dashboard]:
         """
@@ -1813,6 +1824,9 @@ class AsyncRawDashboardsClient:
         definition : typing.Optional[DashboardDefinition]
 
         filters : typing.Optional[typing.Sequence[DashboardWidgetFilter]]
+
+        default_date_range : typing.Optional[str]
+            The time range the dashboard opens on when its URL has no `dateRange`: a rolling preset (`5m`, `30m`, `1h`, `3h`, `1d`, `7d`, `30d`, `90d`, `1y`) or a fixed `<fromMs>-<toMs>` in Unix milliseconds.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -1837,6 +1851,7 @@ class AsyncRawDashboardsClient:
                     annotation=typing.Sequence[DashboardWidgetFilter],
                     direction="write",
                 ),
+                "defaultDateRange": default_date_range,
             },
             request_options=request_options,
             omit=OMIT,
@@ -2184,10 +2199,11 @@ class AsyncRawDashboardsClient:
         description: typing.Optional[str] = OMIT,
         definition: typing.Optional[DashboardDefinition] = OMIT,
         filters: typing.Optional[typing.Sequence[DashboardWidgetFilter]] = OMIT,
+        default_date_range: typing.Optional[str] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> AsyncHttpResponse[Dashboard]:
         """
-        Update a dashboard's name, description, definition, or filters.
+        Update a dashboard's name, description, definition, filters, or default time range.
 
         Parameters
         ----------
@@ -2200,6 +2216,9 @@ class AsyncRawDashboardsClient:
         definition : typing.Optional[DashboardDefinition]
 
         filters : typing.Optional[typing.Sequence[DashboardWidgetFilter]]
+
+        default_date_range : typing.Optional[str]
+            The time range the dashboard opens on when its URL has no `dateRange`: a rolling preset (`5m`, `30m`, `1h`, `3h`, `1d`, `7d`, `30d`, `90d`, `1y`) or a fixed `<fromMs>-<toMs>` in Unix milliseconds. Omit to keep the saved range; `null` removes it.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -2224,6 +2243,7 @@ class AsyncRawDashboardsClient:
                     annotation=typing.Sequence[DashboardWidgetFilter],
                     direction="write",
                 ),
+                "defaultDateRange": default_date_range,
             },
             request_options=request_options,
             omit=OMIT,
