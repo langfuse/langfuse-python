@@ -501,6 +501,51 @@ def test_streaming_chat_completion_preserves_tool_calls_after_content():
     assert metadata == {"finish_reason": "tool_calls"}
 
 
+def test_openai_stream_exports_complete_tool_names(
+    langfuse_memory_client, get_span, json_attr
+):
+    client = lf_openai.OpenAI(api_key="test")
+    chunks = _make_chat_stream_chunks_with_content_before_tool_call()
+    first = chunks[1].choices[0].delta.tool_calls
+    last = chunks[2].choices[0].delta.tool_calls
+    first[0].function.name = "get_"
+    last[0].function.name = "weather"
+    first.append(
+        SimpleNamespace(
+            index=1,
+            id="call_time",
+            type="function",
+            function=SimpleNamespace(name="get_", arguments=""),
+        )
+    )
+    last.insert(
+        0,
+        SimpleNamespace(index=1, function=SimpleNamespace(name="time", arguments="{}")),
+    )
+
+    stream = DummyOpenAIStream(chunks, DummySyncResponse())
+    with patch.object(client.chat.completions, "_post", return_value=stream):
+        list(
+            client.chat.completions.create(
+                name="stream-tool-names",
+                model="gpt-4o-mini",
+                messages=[{"role": "user", "content": "Weather and time in Berlin?"}],
+                stream=True,
+            )
+        )
+
+    langfuse_memory_client.flush()
+    output = json_attr(
+        get_span("stream-tool-names"), LangfuseOtelSpanAttributes.OBSERVATION_OUTPUT
+    )
+    assert [
+        (call["id"], call["function"]["name"]) for call in output["tool_calls"]
+    ] == [
+        ("call_weather", "get_weather"),
+        ("call_time", "get_time"),
+    ]
+
+
 def test_response_api_output_serializes_openai_parsed_response_objects():
     class ParsedOutput(BaseModel):
         name: str
