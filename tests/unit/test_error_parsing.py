@@ -24,9 +24,9 @@ def test_generate_error_message_method_not_allowed_error():
 
 
 def test_generate_error_message_not_found_error():
-    exception = NotFoundError(body={})
-    expected_message = "Internal error occurred. This is an unusual occurrence and we are monitoring it closely. For help, please contact support: https://langfuse.com/support."
-    assert generate_error_message_fern(exception) == expected_message
+    expected_message = "Resource not found (404). Check the requested resource name or ID and the API endpoint."
+    assert generate_error_message_fern(NotFoundError(body={})) == expected_message
+    assert generate_error_message_fern(ApiError(status_code=404)) == expected_message
 
 
 def test_generate_error_message_unauthorized_error():

@@ -29,7 +29,7 @@ errorResponseByCode = {
     502: f"Bad gateway. {defaultServerErrorPrompt}",
     503: f"Service unavailable. {defaultServerErrorPrompt}",
     504: f"Gateway timeout. {defaultServerErrorPrompt}",
-    404: f"Internal error occurred. {defaultServerErrorPrompt}",
+    404: "Resource not found (404). Check the requested resource name or ID and the API endpoint.",
     400: f"Bad request. Please check your request for any missing or incorrect parameters. Refer to our API docs: {API_DOCS_URL} for details.",
     401: f"Unauthorized. Please check your public/private host settings. Refer to our installation and setup guide: {INSTALLATION_DOCS_URL} for details on SDK configuration.",
     403: f"Forbidden. Please check your access control settings. Refer to our RBAC docs: {RBAC_DOCS_URL} for details.",
