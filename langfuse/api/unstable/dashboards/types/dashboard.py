@@ -27,6 +27,13 @@ class Dashboard(UniversalBaseModel):
     Dashboard-level filters applied to all widgets on the dashboard.
     """
 
+    default_date_range: typing_extensions.Annotated[
+        typing.Optional[str], FieldMetadata(alias="defaultDateRange")
+    ] = pydantic.Field(default=None)
+    """
+    The time range the dashboard opens on when its URL has no `dateRange`. `null` when the dashboard has no saved range.
+    """
+
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(
         extra="allow", frozen=True
     )

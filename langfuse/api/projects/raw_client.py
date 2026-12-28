@@ -603,7 +603,7 @@ class RawProjectsClient:
             Optional expiration timestamp in ISO 8601 format. Must be in the future. Omit or set to null for a key that does not expire.
 
         role : typing.Optional[str]
-            Optional permission set for the API key, one of ADMIN, MEMBER, VIEWER, APPLICATION, or SCORES_INGEST. Rejected unless role selection is enabled on the deployment. Omit or set to null for the default project API key permissions (LEGACY_PROJECT_API_KEY).
+            Optional permission set for the API key, one of ADMIN, MEMBER, VIEWER, APPLICATION, or SCORES_INGEST. Omit or set to null for the default project API key permissions (LEGACY_PROJECT_API_KEY).
 
         public_key : typing.Optional[str]
             Optional predefined public key. Must start with 'pk-lf-'. If provided, secretKey must also be provided.
@@ -1394,7 +1394,7 @@ class AsyncRawProjectsClient:
             Optional expiration timestamp in ISO 8601 format. Must be in the future. Omit or set to null for a key that does not expire.
 
         role : typing.Optional[str]
-            Optional permission set for the API key, one of ADMIN, MEMBER, VIEWER, APPLICATION, or SCORES_INGEST. Rejected unless role selection is enabled on the deployment. Omit or set to null for the default project API key permissions (LEGACY_PROJECT_API_KEY).
+            Optional permission set for the API key, one of ADMIN, MEMBER, VIEWER, APPLICATION, or SCORES_INGEST. Omit or set to null for the default project API key permissions (LEGACY_PROJECT_API_KEY).
 
         public_key : typing.Optional[str]
             Optional predefined public key. Must start with 'pk-lf-'. If provided, secretKey must also be provided.
