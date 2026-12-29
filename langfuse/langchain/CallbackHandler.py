@@ -1518,6 +1518,8 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
                 "content": message.content,
                 "tool_call_id": message.tool_call_id,
             }
+            if getattr(message, "status", None) == "error":
+                message_dict["status"] = "error"
         elif isinstance(message, FunctionMessage):
             message_dict = {"role": "function", "content": message.content}
         elif isinstance(message, ChatMessage):
