@@ -564,7 +564,7 @@ class BatchEvaluationResult:
     error details, and resume capability.
 
     Attributes:
-        total_items_fetched: Total number of items fetched from the API.
+        total_items_fetched: Total rows fetched, including duplicates and rows skipped on resume.
         total_items_processed: Number of items successfully evaluated.
         total_items_failed: Number of items that failed during evaluation.
         total_scores_created: Total scores created by all item-level evaluators.
@@ -587,10 +587,12 @@ class BatchEvaluationResult:
         ```python
         result = client.run_batched_evaluation(...)
 
-        print(f"Processed: {result.total_items_processed}/{result.total_items_fetched}")
+        attempted = result.total_items_processed + result.total_items_failed
+        print(f"Processed: {result.total_items_processed}/{attempted}")
         print(f"Scores created: {result.total_scores_created}")
         print(f"Duration: {result.duration_seconds:.2f}s")
-        print(f"Success rate: {result.total_items_processed / result.total_items_fetched:.1%}")
+        if attempted:
+            print(f"Success rate: {result.total_items_processed / attempted:.1%}")
         ```
 
         Detailed analysis with evaluator stats:
@@ -733,9 +735,13 @@ class BatchEvaluationResult:
         if self.total_items_failed > 0:
             lines.append(f"Items failed: {self.total_items_failed}")
 
-        # Success rate
-        if self.total_items_fetched > 0:
-            success_rate = self.total_items_processed / self.total_items_fetched * 100
+        # Duplicate rows and rows skipped on resume were never attempted.
+        attempted = self.total_items_processed + self.total_items_failed
+        skipped = self.total_items_fetched - attempted
+        if skipped > 0:
+            lines.append(f"Items skipped: {skipped}")
+        if attempted > 0:
+            success_rate = self.total_items_processed / attempted * 100
             lines.append(f"Success rate: {success_rate:.1f}%")
 
         # Scores created
