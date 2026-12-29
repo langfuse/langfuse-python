@@ -42,6 +42,13 @@ def test_discovery_follows_symlinks_and_only_includes_immediate_skills(
     assert discover_skills(dir=str(tmp_path / "missing")) == []
 
 
+def test_missing_skills_directory_does_not_warn(tmp_path, monkeypatch, caplog):
+    monkeypatch.chdir(tmp_path)
+
+    assert discover_skills(dir=str(tmp_path / "missing")) == []
+    assert caplog.text == ""
+
+
 @pytest.mark.parametrize("lock_version", [1, 2])
 def test_configured_lock_precedes_cwd_and_resolves_paths_from_lock(
     tmp_path, monkeypatch, lock_version

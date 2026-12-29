@@ -378,6 +378,122 @@ def test_child_run_keeps_attributes_propagated_in_its_own_context(
     )
 
 
+def test_child_of_root_tool_is_exported(langfuse_memory_client, get_span):
+    handler = CallbackHandler()
+    root_run_id, child_run_id = uuid4(), uuid4()
+
+    handler.on_tool_start({"name": "root-tool"}, "input", run_id=root_run_id)
+    handler.on_retriever_start(
+        {"name": "child-retriever"},
+        "query",
+        run_id=child_run_id,
+        parent_run_id=root_run_id,
+    )
+    handler.on_retriever_end([], run_id=child_run_id, parent_run_id=root_run_id)
+    handler.on_tool_end("output", run_id=root_run_id)
+    langfuse_memory_client.flush()
+
+    _assert_parent_child(get_span("root-tool"), get_span("child-retriever"))
+
+
+def test_child_run_merges_metadata_and_tags_with_root(
+    langfuse_memory_client, get_span, json_attr
+):
+    handler = CallbackHandler()
+    root_run_id, child_run_id = uuid4(), uuid4()
+
+    copy_context().run(
+        handler.on_chain_start,
+        {"id": ["RootChain"]},
+        {},
+        run_id=root_run_id,
+        tags=["root-tag"],
+        metadata={"root-key": "root"},
+    )
+
+    def run_child_with_own_attributes():
+        with callback_handler_module.propagate_attributes(
+            tags=["child-tag"], metadata={"child-key": "child"}
+        ):
+            handler.on_chain_start(
+                {"id": ["ChildChain"]},
+                {},
+                run_id=child_run_id,
+                parent_run_id=root_run_id,
+            )
+            handler.on_chain_end({}, run_id=child_run_id, parent_run_id=root_run_id)
+
+    copy_context().run(run_child_with_own_attributes)
+    langfuse_memory_client.flush()
+
+    child = get_span("ChildChain")
+    metadata_prefix = LangfuseOtelSpanAttributes.TRACE_METADATA
+    tags = child.attributes[LangfuseOtelSpanAttributes.TRACE_TAGS]
+    assert sorted(tags) == ["child-tag", "root-tag"]
+    assert json_attr(child, f"{metadata_prefix}.root-key") == "root"
+    assert json_attr(child, f"{metadata_prefix}.child-key") == "child"
+
+
+def test_root_attributes_do_not_leak_past_child_run(langfuse_memory_client, get_span):
+    handler = CallbackHandler()
+    root_run_id, child_run_id = uuid4(), uuid4()
+
+    copy_context().run(
+        handler.on_chain_start,
+        {"id": ["RootChain"]},
+        {},
+        run_id=root_run_id,
+        metadata={"langfuse_session_id": "root-session"},
+    )
+
+    def run_child_then_unrelated_span():
+        handler.on_chain_start(
+            {"id": ["ChildChain"]}, {}, run_id=child_run_id, parent_run_id=root_run_id
+        )
+        handler.on_chain_end({}, run_id=child_run_id, parent_run_id=root_run_id)
+        langfuse_memory_client.start_observation(name="unrelated").end()
+
+    copy_context().run(run_child_then_unrelated_span)
+    langfuse_memory_client.flush()
+
+    session_id = LangfuseOtelSpanAttributes.TRACE_SESSION_ID
+    assert get_span("ChildChain").attributes[session_id] == "root-session"
+    assert session_id not in get_span("unrelated").attributes
+
+
+@pytest.mark.parametrize("kind", ["tool", "retriever"])
+def test_root_session_reaches_child_tool_and_retriever(
+    langfuse_memory_client, get_span, kind
+):
+    handler = CallbackHandler()
+    root_run_id = uuid4()
+    child_ids = {"run_id": uuid4(), "parent_run_id": root_run_id}
+
+    copy_context().run(
+        handler.on_chain_start,
+        {"id": ["RootChain"]},
+        {},
+        run_id=root_run_id,
+        metadata={"langfuse_session_id": "root-session"},
+    )
+
+    def run_child():
+        if kind == "tool":
+            handler.on_tool_start({"name": "child"}, "input", **child_ids)
+            handler.on_tool_end("output", **child_ids)
+        else:
+            handler.on_retriever_start({"name": "child"}, "query", **child_ids)
+            handler.on_retriever_end([], **child_ids)
+
+    copy_context().run(run_child)
+    langfuse_memory_client.flush()
+
+    child = get_span("child")
+    assert child.attributes[LangfuseOtelSpanAttributes.TRACE_SESSION_ID] == (
+        "root-session"
+    )
+
+
 def test_root_chain_exports_when_end_runs_in_copied_context(
     langfuse_memory_client, get_span
 ):
