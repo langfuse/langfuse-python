@@ -932,3 +932,46 @@ def test_tool_calls_preservation_in_message_placeholder():
     # Final user message with compiled variable
     assert compiled_messages[4]["role"] == "user"
     assert compiled_messages[4]["content"] == "Help me with weather inquiry"
+
+
+@pytest.mark.parametrize(
+    ("prompt_string", "variables", "expected"),
+    [
+        ('Example: {"a": {"b": 1}}', {}, 'Example: {"a": {"b": 1}}'),
+        ('{"a": {"b": {"c": 1}}}', {}, '{"a": {"b": {"c": 1}}}'),
+        ('{"a": [{"b": {"c": 1}}]}', {}, '{"a": [{"b": {"c": 1}}]}'),
+        (
+            'Reply as {"user": {"name": "{{name}}"}}',
+            {"name": "Ann"},
+            'Reply as {"user": {"name": "Ann"}}',
+        ),
+        ('{"a": {"b": 1}} for {{x}}', {"x": "y"}, '{"a": {"b": 1}} for y'),
+        ('{"name": "{{name}}"}', {"name": "Ann"}, '{"name": "Ann"}'),
+        # closing braces inside a JSON string are text, not closers
+        ('{"a": "x }} y", "b": {"c": 1}}', {}, '{"a": "x }} y", "b": {"c": 1}}'),
+        (r'{"a": "say \"}}\" {{x}}"}', {"x": "y"}, r'{"a": "say \"}}\" y"}'),
+    ],
+)
+def test_langchain_prompt_keeps_closing_braces_of_compact_nested_json(
+    prompt_string, variables, expected
+):
+    """Adjacent closing braces of nested JSON must each be escaped.
+
+    Before the fix, every "}}" was treated as an existing escaped pair, so
+    {"a": {"b": 1}} lost a closing brace in get_langchain_prompt().
+    """
+    prompt = TextPromptClient(
+        Prompt_Text(
+            type="text",
+            name="compact_nested_json_test",
+            version=1,
+            config={},
+            tags=[],
+            labels=[],
+            prompt=prompt_string,
+        )
+    )
+
+    langchain_prompt = PromptTemplate.from_template(prompt.get_langchain_prompt())
+
+    assert langchain_prompt.format(**variables) == expected
