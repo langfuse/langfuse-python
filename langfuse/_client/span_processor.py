@@ -239,9 +239,17 @@ class LangfuseSpanProcessor(BatchSpanProcessor):
         context = parent_context or context_api.get_current()
         propagated_attributes = _get_propagated_attributes_from_context(context)
 
-        # An explicit prompt set at span creation takes precedence over a propagated one
+        # An explicit prompt passed at span creation takes precedence over a
+        # propagated one, including fallback prompts that are never linked.
         existing_attributes = span.attributes or {}
-        if LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_NAME in existing_attributes:
+        if (
+            LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_NAME in existing_attributes
+            or context_api.get_value(
+                _get_propagated_context_key("suppress_propagated_prompt"),
+                context=context,
+            )
+            is True
+        ):
             propagated_attributes = {
                 key: value
                 for key, value in propagated_attributes.items()
