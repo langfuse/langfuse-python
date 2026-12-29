@@ -1611,3 +1611,50 @@ def test_responses_create_does_not_consume_input_iterator(
     langfuse_memory_client.flush()
     span = get_span("unit-responses-iterator")
     assert json_attr(span, LangfuseOtelSpanAttributes.OBSERVATION_INPUT) == messages
+
+
+def test_chat_completion_records_nested_message_iterators(
+    langfuse_memory_client, get_span, json_attr
+):
+    sent = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content)["messages"])
+        return httpx.Response(200, json=_chat_completion_payload())
+
+    openai_client = lf_openai.OpenAI(
+        api_key="test",
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    parts = [{"type": "text", "text": "What is the weather?"}]
+    calls = [
+        {
+            "id": "call_1",
+            "type": "function",
+            "function": {"name": "weather", "arguments": "{}"},
+        }
+    ]
+    reply = {"role": "tool", "tool_call_id": "call_1", "content": "Sunny"}
+    expected = [
+        {"role": "user", "content": parts},
+        {"role": "assistant", "tool_calls": calls},
+        reply,
+    ]
+    content, tool_calls = iter(parts), iter(calls)
+    messages = [
+        {"role": "user", "content": content},
+        {"role": "assistant", "tool_calls": tool_calls},
+        reply,
+    ]
+    openai_client.chat.completions.create(
+        name="unit-chat-nested-iterators",
+        model="gpt-4o-mini",
+        messages=messages,
+    )
+
+    assert sent == [expected]
+    assert messages[0]["content"] is content
+    assert messages[1]["tool_calls"] is tool_calls
+    langfuse_memory_client.flush()
+    span = get_span("unit-chat-nested-iterators")
+    assert json_attr(span, LangfuseOtelSpanAttributes.OBSERVATION_INPUT) == expected

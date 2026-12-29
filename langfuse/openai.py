@@ -319,6 +319,24 @@ class OpenAiArgsExtractor:
             for key, value in kwargs.items()
         }
 
+        # Chat messages can themselves contain one-shot iterators. Share the
+        # materialized fields with OpenAI without rewriting the caller's dicts.
+        messages = self.kwargs.get("messages")
+        if isinstance(messages, (list, tuple)):
+            for index, message in enumerate(messages):
+                if not isinstance(message, dict):
+                    continue
+
+                fields = {
+                    key: list(value)
+                    for key in ("content", "tool_calls")
+                    if isinstance(value := message.get(key), Iterator)
+                }
+                if fields:
+                    if self.kwargs["messages"] is messages:
+                        self.kwargs["messages"] = list(messages)
+                    self.kwargs["messages"][index] = {**message, **fields}
+
     def get_langfuse_args(self) -> Any:
         return {**self.args, **self.kwargs}
 
