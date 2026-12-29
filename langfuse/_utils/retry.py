@@ -67,7 +67,9 @@ def retry_delay_seconds(
                 min(ratelimit_reset, MAX_SERVER_RETRY_DELAY_SECONDS)
             )
 
-    return random.uniform(0, min(2.0**retries, max_backoff_seconds))
+    clamped_backoff = max(0.0, max_backoff_seconds)
+    clamped_retries = max(0, retries)
+    return random.uniform(0, min(2.0**clamped_retries, clamped_backoff))
 
 
 def call_with_retries(
