@@ -1799,14 +1799,12 @@ def _parse_usage(response: LLMResult) -> Any:
     if hasattr(response, "generations"):
         for generation in response.generations:
             for generation_chunk in generation:
-                if generation_chunk.generation_info and (
-                    "usage_metadata" in generation_chunk.generation_info
-                ):
-                    llm_usage = _parse_usage_model(
-                        generation_chunk.generation_info["usage_metadata"]
-                    )
-
-                    if llm_usage is not None:
+                generation_info = generation_chunk.generation_info or {}
+                usage_metadata = generation_info.get("usage_metadata")
+                if usage_metadata is not None:
+                    generation_usage = _parse_usage_model(usage_metadata)
+                    if generation_usage is not None:
+                        llm_usage = generation_usage
                         break
 
                 message_chunk = getattr(generation_chunk, "message", {})
@@ -1829,8 +1827,10 @@ def _parse_usage(response: LLMResult) -> Any:
                 )
 
                 if chunk_usage:
-                    llm_usage = _parse_usage_model(chunk_usage)
-                    break
+                    message_usage = _parse_usage_model(chunk_usage)
+                    if message_usage is not None:
+                        llm_usage = message_usage
+                        break
 
     return llm_usage
 

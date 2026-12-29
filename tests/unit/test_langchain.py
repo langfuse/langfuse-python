@@ -487,6 +487,51 @@ def test_control_flow_errors_use_default_level_and_keep_status_message(
         )
 
 
+@pytest.mark.parametrize(
+    ("usage_metadata", "expected_input"),
+    [(None, 4), ({}, 4), ({"provider": "test"}, 4), ({"input_tokens": 0}, 0)],
+)
+def test_llm_end_keeps_response_usage_until_generation_reports_counts(
+    langfuse_memory_client, get_span, json_attr, usage_metadata, expected_input
+):
+    handler = CallbackHandler()
+    run_id = uuid4()
+    handler.on_llm_start(
+        {"name": "TestLLM"},
+        ["prompt"],
+        run_id=run_id,
+        metadata={"ls_model_name": "test-model"},
+        invocation_params={},
+    )
+    generation = Generation(
+        text="done", generation_info={"usage_metadata": usage_metadata}
+    )
+    response = LLMResult(
+        generations=[[generation]], llm_output={"usage": {"input_tokens": 4}}
+    )
+
+    handler.on_llm_end(response, run_id=run_id)
+
+    langfuse_memory_client.flush()
+    span = get_span("TestLLM")
+    assert span.attributes[LangfuseOtelSpanAttributes.OBSERVATION_OUTPUT] == "done"
+    assert json_attr(span, LangfuseOtelSpanAttributes.OBSERVATION_USAGE_DETAILS) == {
+        "input": expected_input
+    }
+
+
+def test_chat_message_usage_without_counts_preserves_response_usage():
+    message = AIMessage(
+        content="done", response_metadata={"usage": {"provider": "test"}}
+    )
+    response = LLMResult(
+        generations=[[ChatGeneration(message=message)]],
+        llm_output={"usage": {"input_tokens": 4}},
+    )
+
+    assert callback_handler_module._parse_usage(response) == {"input": 4}
+
+
 def test_streamed_llm_error_cleans_only_its_completion_start_time_memo(
     langfuse_memory_client,
 ):
