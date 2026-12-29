@@ -949,6 +949,10 @@ def test_tool_calls_preservation_in_message_placeholder():
         ('{"a": {{x}}}', {"x": "1"}, '{"a": 1}'),
         # Already-doubled JSON braces keep rendering as single braces.
         ('{{"a": {{"b": 1}}}}', {}, '{"a": {"b": 1}}'),
+        # A "}}" pair with only one JSON object open is an escaped brace
+        # (here inside a JSON string), not two structural closes; splitting
+        # it would leave an unmatched "}" for LangChain.
+        ('{"a": "}}"}', {}, '{"a": "}"}'),
     ],
 )
 def test_langchain_prompt_nested_plain_json_braces(
