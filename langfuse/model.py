@@ -114,7 +114,7 @@ class TemplateParser:
 class BasePromptClient(ABC):
     name: str
     version: int
-    config: Dict[str, Any]
+    config: Any
     labels: List[str]
     tags: List[str]
     commit_message: Optional[str]
