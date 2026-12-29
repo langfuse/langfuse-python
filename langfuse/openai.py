@@ -8,6 +8,7 @@
 Langfuse automatically tracks:
 
 - All prompts/completions with support for streaming, async and functions
+- Audio transcriptions and speech generation
 - Latencies
 - API Errors
 - Model usage (tokens) and cost (USD)
@@ -24,6 +25,7 @@ See docs for more details: https://langfuse.com/docs/integrations/openai
 """
 
 import json
+import math
 import os
 import types
 from collections import defaultdict
@@ -190,7 +192,47 @@ OPENAI_METHODS_V1 = [
         type="embedding",
         sync=False,
     ),
+    OpenAiDefinition(
+        module="openai.resources.audio.transcriptions",
+        object="Transcriptions",
+        method="create",
+        type="transcription",
+        sync=True,
+    ),
+    OpenAiDefinition(
+        module="openai.resources.audio.transcriptions",
+        object="AsyncTranscriptions",
+        method="create",
+        type="transcription",
+        sync=False,
+    ),
+    OpenAiDefinition(
+        module="openai.resources.audio.speech",
+        object="Speech",
+        method="create",
+        type="speech",
+        sync=True,
+        min_version="1.1.0",
+    ),
+    OpenAiDefinition(
+        module="openai.resources.audio.speech",
+        object="AsyncSpeech",
+        method="create",
+        type="speech",
+        sync=False,
+        min_version="1.1.0",
+    ),
 ]
+
+_DEFAULT_OBSERVATION_NAMES = {
+    "embedding": "OpenAI-embedding",
+    "transcription": "OpenAI-transcription",
+    "speech": "OpenAI-speech",
+}
+_AUDIO_MODEL_PARAMETERS = {
+    "transcription": ("language", "temperature"),
+    "speech": ("voice", "speed"),
+}
 
 
 _RESPONSES_PROMPT_FIELDS = ("tools", "tool_choice", "parallel_tool_calls")
@@ -314,8 +356,11 @@ class OpenAiArgsExtractor:
 
         # Materialize one-shot iterators (e.g. a generator of messages) so that
         # reading them for tracing does not leave OpenAI with an empty argument.
+        # Open files are iterators too, but must reach OpenAI unread.
         self.kwargs = {
-            key: list(value) if isinstance(value, Iterator) else value
+            key: list(value)
+            if isinstance(value, Iterator) and not hasattr(value, "read")
+            else value
             for key, value in kwargs.items()
         }
 
@@ -482,6 +527,69 @@ def _extract_chat_response(kwargs: Any) -> Any:
     return response
 
 
+def _get_audio_file_name(file: Any) -> Optional[str]:
+    """Return the name of an uploaded file without reading its content."""
+    if isinstance(file, tuple):
+        file = file[0] if file else None
+    elif not isinstance(file, (str, os.PathLike)):
+        file = getattr(file, "name", None)
+
+    # Unnamed temporary files use their integer file descriptor as name.
+    if not isinstance(file, (str, os.PathLike)):
+        return None
+
+    return os.path.basename(os.fsdecode(file))
+
+
+def _extract_audio_prompt(resource: OpenAiDefinition, kwargs: Any) -> Any:
+    if resource.type == "transcription":
+        prompt = {
+            "file": _get_audio_file_name(kwargs.get("file", None)),
+            "prompt": kwargs.get("prompt", None),
+        }
+
+        return {
+            key: value
+            for key, value in prompt.items()
+            if value is not None and not _is_not_given(value)
+        }
+
+    instructions = kwargs.get("instructions", None)
+    if instructions is None or _is_not_given(instructions):
+        return kwargs.get("input", None)
+
+    return {"input": kwargs.get("input", None), "instructions": instructions}
+
+
+def _parse_audio_model_parameters(
+    resource: OpenAiDefinition, kwargs: Any
+) -> Dict[str, Any]:
+    return {
+        key: _serialize_openai_value(kwargs[key])
+        for key in _AUDIO_MODEL_PARAMETERS[resource.type]
+        if kwargs.get(key, None) is not None and not _is_not_given(kwargs[key])
+    }
+
+
+def _extract_audio_response(resource: OpenAiDefinition, response: Any) -> Any:
+    """Return the transcript, or a description of the generated audio."""
+    if resource.type == "transcription":
+        # The text, srt and vtt response formats return a plain string.
+        return (
+            response if isinstance(response, str) else getattr(response, "text", None)
+        )
+
+    try:
+        return {
+            "content_type": response.response.headers.get("content-type"),
+            "bytes": len(response.content),
+        }
+    except Exception as e:
+        logger.debug("Failed to describe OpenAI speech response for tracing: %s", e)
+
+    return None
+
+
 def _parse_reasoning_model_parameters(
     resource: OpenAiDefinition, kwargs: Any
 ) -> Dict[str, Any]:
@@ -513,9 +621,7 @@ def _parse_reasoning_model_parameters(
 
 
 def _get_langfuse_data_from_kwargs(resource: OpenAiDefinition, kwargs: Any) -> Any:
-    default_name = (
-        "OpenAI-embedding" if resource.type == "embedding" else "OpenAI-generation"
-    )
+    default_name = _DEFAULT_OBSERVATION_NAMES.get(resource.type, "OpenAI-generation")
     name = kwargs.get("name", default_name)
 
     if name is None:
@@ -576,6 +682,8 @@ def _get_langfuse_data_from_kwargs(resource: OpenAiDefinition, kwargs: Any) -> A
         prompt = _extract_chat_prompt(kwargs)
     elif resource.type == "embedding":
         prompt = kwargs.get("input", None)
+    elif resource.type in _AUDIO_MODEL_PARAMETERS:
+        prompt = _extract_audio_prompt(resource, kwargs)
 
     parsed_temperature = (
         kwargs.get("temperature", 1)
@@ -642,6 +750,8 @@ def _get_langfuse_data_from_kwargs(resource: OpenAiDefinition, kwargs: Any) -> A
             modelParameters["dimensions"] = parsed_dimensions
         if parsed_encoding_format != "float":
             modelParameters["encoding_format"] = parsed_encoding_format
+    elif resource.type in _AUDIO_MODEL_PARAMETERS:
+        modelParameters = _parse_audio_model_parameters(resource, kwargs)
     else:
         modelParameters = {
             "temperature": parsed_temperature,
@@ -719,6 +829,18 @@ def _parse_usage(usage: Optional[Any] = None) -> Any:
 
     usage_dict = usage.copy() if isinstance(usage, dict) else usage.__dict__.copy()
 
+    # Transcriptions are billed by duration or by tokens, depending on the model.
+    usage_type = usage_dict.get("type", None)
+    if usage_type == "duration":
+        # Langfuse only accepts integer usage, so partial seconds are rounded up.
+        seconds = usage_dict.get("seconds", None)
+        return None if seconds is None else {"seconds": math.ceil(seconds)}
+    if usage_type == "tokens":
+        usage_dict.pop("type")
+        # Align with the `input_tokens_details` key used by the Responses API.
+        if "input_token_details" in usage_dict:
+            usage_dict["input_tokens_details"] = usage_dict.pop("input_token_details")
+
     for tokens_details in [
         "prompt_tokens_details",
         "completion_tokens_details",
@@ -781,7 +903,25 @@ def _extract_streamed_response_api_response(chunks: Any) -> Any:
     return (model, completion, usage, metadata, service_tier)
 
 
+def _extract_streamed_transcription(chunks: Any) -> Any:
+    text, final_text, usage = "", None, None
+
+    for chunk in chunks:
+        chunk_type = getattr(chunk, "type", None)
+
+        if chunk_type == "transcript.text.delta":
+            text += chunk.delta
+        elif chunk_type == "transcript.text.done":
+            final_text = chunk.text
+            usage = getattr(chunk, "usage", None)
+
+    return (None, text if final_text is None else final_text, usage, None, None)
+
+
 def _extract_streamed_openai_response(resource: Any, chunks: Any) -> Any:
+    if resource.type == "transcription":
+        return _extract_streamed_transcription(chunks)
+
     completion: Any = defaultdict(lambda: None) if resource.type == "chat" else ""
     model, usage, finish_reason, service_tier = None, None, None, None
 
@@ -932,6 +1072,16 @@ def _get_langfuse_data_from_default_response(
     if response is None:
         return None, "<NoneType response returned from OpenAI>", None, None
 
+    if resource.type in _AUDIO_MODEL_PARAMETERS:
+        return (
+            None,
+            _extract_audio_response(resource, response),
+            _parse_usage(getattr(response, "usage", None)),
+            None,
+        )
+
+    if not isinstance(response, dict):
+        response = response.__dict__
     model = response.get("model", None) or None
     service_tier = response.get("service_tier", None) or None
 
@@ -1310,8 +1460,7 @@ def _wrap(
             parsed_response = _unwrap_raw_response(openai_response)
             model, completion, usage, service_tier = (
                 _get_langfuse_data_from_default_response(
-                    open_ai_resource,
-                    parsed_response and parsed_response.__dict__,
+                    open_ai_resource, parsed_response
                 )
             )
 
@@ -1397,8 +1546,7 @@ async def _wrap_async(
             parsed_response = _unwrap_raw_response(openai_response)
             model, completion, usage, service_tier = (
                 _get_langfuse_data_from_default_response(
-                    open_ai_resource,
-                    parsed_response and parsed_response.__dict__,
+                    open_ai_resource, parsed_response
                 )
             )
             generation.update(
