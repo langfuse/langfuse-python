@@ -303,6 +303,32 @@ def test_enum_with_non_finite_float_value():
     assert _strict_loads(serializer.encode(NonFiniteEnum.INF)) == "Infinity"
 
 
+def test_numpy_extended_precision_scalars():
+    np = pytest.importorskip("numpy")
+    serializer = EventSerializer()
+
+    scalar = np.longdouble("1.234567890123456789")
+    complex_scalar = np.clongdouble(1 + 2j)
+    values = np.array([scalar, np.nan, np.inf, -np.inf], dtype=np.longdouble)
+
+    # Some builds can convert the scalar directly to a native Python type.
+    native = scalar.item()
+    expected = str(scalar) if type(native) is type(scalar) else native
+    assert _strict_loads(serializer.encode(scalar)) == expected
+    assert _strict_loads(serializer.encode(values)) == [
+        expected,
+        "NaN",
+        "Infinity",
+        "-Infinity",
+    ]
+    native_complex = complex_scalar.item()
+    if type(native_complex) is type(complex_scalar):
+        assert _strict_loads(serializer.encode(complex_scalar)) == str(complex_scalar)
+    else:
+        assert serializer.encode(complex_scalar) == serializer.encode(native_complex)
+    assert _strict_loads(serializer.encode(np.float64(1.25))) == 1.25
+
+
 def test_numpy_array_and_generic_with_non_finite_floats(monkeypatch):
     # Numpy is an optional runtime dependency; fake the types EventSerializer
     # checks for so the ndarray / generic branches are covered without numpy.
@@ -311,6 +337,13 @@ def test_numpy_array_and_generic_with_non_finite_floats(monkeypatch):
             self._value = value
 
         def item(self):
+            return self._value
+
+    class ExtendedScalar(FakeGeneric):
+        def item(self):
+            return ExtendedScalar(self._value)
+
+        def __str__(self):
             return self._value
 
     class FakeNdarray:
@@ -322,6 +355,7 @@ def test_numpy_array_and_generic_with_non_finite_floats(monkeypatch):
 
     class FakeNP:
         generic = FakeGeneric
+        floating = float
         ndarray = FakeNdarray
 
     from langfuse._utils import serializer as serializer_mod
@@ -335,6 +369,10 @@ def test_numpy_array_and_generic_with_non_finite_floats(monkeypatch):
     assert _strict_loads(
         serializer.encode(FakeNdarray([[float("nan"), 1.0], [float("-inf"), 2.0]]))
     ) == [["NaN", 1.0], ["-Infinity", 2.0]]
+    assert (
+        _strict_loads(serializer.encode(ExtendedScalar("1.234567890123456789")))
+        == "1.234567890123456789"
+    )
     assert _strict_loads(serializer.encode(FakeGeneric(float("nan")))) == "NaN"
     assert _strict_loads(serializer.encode(FakeGeneric(float("inf")))) == "Infinity"
 
