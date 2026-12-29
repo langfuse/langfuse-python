@@ -41,7 +41,7 @@ def test_media_upload_retries_on_retryable_http_status():
     media_api.patch.return_value = None
 
     httpx_client = Mock()
-    httpx_client.put.side_effect = [
+    httpx_client.send.side_effect = [
         _upload_response(503, "temporary failure"),
         _upload_response(200, "ok"),
     ]
@@ -55,7 +55,7 @@ def test_media_upload_retries_on_retryable_http_status():
 
     manager._process_upload_media_job(data=_upload_job())
 
-    assert httpx_client.put.call_count == 2
+    assert httpx_client.send.call_count == 2
     media_api.patch.assert_called_once()
     assert media_api.patch.call_args.kwargs["upload_http_status"] == 200
 
@@ -69,7 +69,7 @@ def test_media_upload_gives_up_on_non_retryable_http_status():
     media_api.patch.return_value = None
 
     httpx_client = Mock()
-    httpx_client.put.return_value = _upload_response(403, "forbidden")
+    httpx_client.send.return_value = _upload_response(403, "forbidden")
 
     manager = MediaManager(
         api_client=SimpleNamespace(media=media_api),
@@ -81,7 +81,7 @@ def test_media_upload_gives_up_on_non_retryable_http_status():
     with pytest.raises(httpx.HTTPStatusError):
         manager._process_upload_media_job(data=_upload_job())
 
-    assert httpx_client.put.call_count == 1
+    assert httpx_client.send.call_count == 1
     media_api.patch.assert_called_once()
     assert media_api.patch.call_args.kwargs["upload_http_status"] == 403
 
@@ -339,3 +339,38 @@ def test_media_api_calls_share_one_retry_budget_across_failure_kinds(monkeypatch
         manager._process_upload_media_job(data=_upload_job())
 
     assert len(requests) == 3
+
+
+def test_media_upload_does_not_send_client_default_headers():
+    media_api = Mock()
+    media_api.get_upload_url.return_value = SimpleNamespace(
+        upload_url="https://bucket.s3.amazonaws.com/media?X-Amz-Signature=abc",
+        media_id="media-id",
+    )
+    media_api.patch.return_value = None
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, text="ok")
+
+    httpx_client = httpx.Client(
+        transport=httpx.MockTransport(handler),
+        headers={"Authorization": "Bearer gateway-token", "X-Tenant": "acme"},
+    )
+
+    manager = MediaManager(
+        api_client=SimpleNamespace(media=media_api),
+        httpx_client=httpx_client,
+        media_upload_queue=Queue(),
+        max_retries=0,
+    )
+
+    manager._process_upload_media_job(data=_upload_job())
+
+    assert len(seen) == 1
+    assert seen[0].method == "PUT"
+    assert seen[0].content == b"payload"
+    assert seen[0].headers["content-type"] == "image/jpeg"
+    assert "authorization" not in seen[0].headers
+    assert "x-tenant" not in seen[0].headers

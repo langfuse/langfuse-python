@@ -6,7 +6,7 @@ import os
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any, Literal, Optional, Tuple, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Dict, Literal, Optional, Tuple, TypeVar, cast
 
 import httpx
 
@@ -18,6 +18,36 @@ if TYPE_CHECKING:
     from langfuse._client.client import Langfuse
 
 T = TypeVar("T")
+
+
+def _send_to_signed_url(
+    client: httpx.Client,
+    method: str,
+    url: str,
+    *,
+    timeout: httpx.Timeout,
+    headers: Optional[Dict[str, str]] = None,
+    content: Optional[bytes] = None,
+) -> httpx.Response:
+    """Send a request to a pre-signed storage URL through ``client``.
+
+    ``client.get`` and ``client.put`` merge the client's default headers into the
+    request. For the Langfuse client these include ``additional_headers``, such as
+    an ``Authorization`` token meant for a gateway in front of Langfuse. A
+    pre-signed URL carries its own credentials, and storage providers such as S3
+    reject a request that adds a second ``Authorization`` header. Building the
+    request directly keeps the client's transport settings (proxy, CA bundle, mTLS)
+    without forwarding those headers to the storage host.
+    """
+    request = httpx.Request(
+        method,
+        url,
+        headers=headers,
+        content=content,
+        extensions={"timeout": timeout.as_dict()},
+    )
+
+    return client.send(request)
 
 
 @dataclass(frozen=True)
@@ -66,7 +96,9 @@ class LangfuseMediaReference:
 
         httpx_client = client or LangfuseResourceManager.get_singleton_httpx_client()
         response = (
-            httpx_client.get(self.url, timeout=timeout)
+            _send_to_signed_url(
+                httpx_client, "GET", self.url, timeout=httpx.Timeout(timeout)
+            )
             if httpx_client is not None
             else httpx.get(self.url, timeout=timeout)
         )
