@@ -171,6 +171,8 @@ def propagate_attributes(
         tags: List of tags to categorize the group of observations
         trace_name: Name to assign to the trace. Must be US-ASCII string, ≤200 characters.
             Use this to set a consistent trace name for all spans created within this context.
+            The trace name is not derived from the root span name (e.g. `@observe(name=...)`);
+            if no `trace_name` is propagated, the trace name stays empty.
         prompt: Langfuse prompt to link to generations created within this context.
             Accepts a `PromptClient` returned by `langfuse.get_prompt(...)` or any
             object/dict exposing `name` (string) and `version` (integer) — e.g.
