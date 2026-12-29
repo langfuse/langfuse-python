@@ -67,6 +67,7 @@ except ImportError:
 
 LANGSMITH_TAG_HIDDEN: str = "langsmith:hidden"
 CONTROL_FLOW_EXCEPTION_TYPES: Set[Type[BaseException]] = set()
+INTERRUPT_EXCEPTION_TYPES: Set[Type[BaseException]] = set()
 LANGGRAPH_COMMAND_TYPE: Optional[Type[Any]] = None
 MAX_PENDING_RESUME_TRACE_CONTEXTS = 1024
 
@@ -74,6 +75,13 @@ try:
     from langgraph.errors import GraphBubbleUp
 
     CONTROL_FLOW_EXCEPTION_TYPES.add(GraphBubbleUp)
+except ImportError:
+    pass
+
+try:
+    from langgraph.errors import GraphInterrupt
+
+    INTERRUPT_EXCEPTION_TYPES.add(GraphInterrupt)
 except ImportError:
     pass
 
@@ -95,6 +103,9 @@ class _RunState:
 class _RootRunState:
     run_ids: Set[UUID] = field(default_factory=set)
     resume_key: Optional[str] = None
+    # Set when a run inside this root run raised a LangGraph interrupt. The root
+    # graph itself does not raise then: it ends normally and waits for a resume.
+    interrupted: bool = False
     propagation_context_manager: Optional[_AgnosticContextManager] = None
     propagation_context: Optional[context.Context] = None
 
@@ -318,6 +329,14 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
         # Keep the pending interrupt context until an explicit Command(resume=...)
         # arrives. A separate root run on the same thread_id is not a resume.
         self._pop_root_run_resume_key(run_id)
+
+    def _mark_root_run_interrupted(self, *, run_id: UUID, error: BaseException) -> None:
+        if not any(isinstance(error, t) for t in INTERRUPT_EXCEPTION_TYPES):
+            return
+
+        root_run_state = self._get_root_run_state(run_id)
+        if root_run_state is not None:
+            root_run_state.interrupted = True
 
     def _persist_resume_trace_context(self, *, run_id: UUID, observation: Any) -> None:
         if self._trace_context is not None:
@@ -808,7 +827,16 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
                 )
 
                 if parent_run_id is None:
-                    self._clear_root_run_resume_key(run_id)
+                    root_run_state = self._get_root_run_state(run_id)
+                    if root_run_state is not None and root_run_state.interrupted:
+                        # A LangGraph graph that hits `interrupt()` returns normally with
+                        # the interrupt in its result, so keep the trace open for the
+                        # `Command(resume=...)` that continues it.
+                        self._persist_resume_trace_context(
+                            run_id=run_id, observation=span
+                        )
+                    else:
+                        self._clear_root_run_resume_key(run_id)
                     self._exit_propagation_context(run_id)
 
                 span.end()
@@ -835,6 +863,7 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
         try:
             self._log_debug_event("on_chain_error", run_id, parent_run_id, error=error)
             level, status_message = self._get_error_level_and_status_message(error)
+            self._mark_root_run_interrupted(run_id=run_id, error=error)
 
             observation = self._detach_observation(run_id)
 
