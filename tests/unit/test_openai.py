@@ -51,8 +51,10 @@ class DummyOpenAIAsyncStream(lf_openai.AsyncStream):
 class DummyGeneration:
     def __init__(self) -> None:
         self.end_calls = 0
+        self.updates: list[dict] = []
 
     def update(self, **kwargs):
+        self.updates.append(kwargs)
         return self
 
     def end(self) -> None:
@@ -681,6 +683,8 @@ def test_openai_stream_preserves_original_stream_contract(
         "completion_tokens": 1,
         "total_tokens": 4,
     }
+    assert LangfuseOtelSpanAttributes.OBSERVATION_LEVEL not in span.attributes
+    assert LangfuseOtelSpanAttributes.OBSERVATION_STATUS_MESSAGE not in span.attributes
 
 
 def test_openai_stream_handles_trailing_azure_content_filter_chunk(
@@ -748,6 +752,60 @@ def test_openai_stream_break_still_finalizes_generation(
         span.attributes[LangfuseOtelSpanAttributes.OBSERVATION_COMPLETION_START_TIME]
         is not None
     )
+    assert LangfuseOtelSpanAttributes.OBSERVATION_LEVEL not in span.attributes
+    assert LangfuseOtelSpanAttributes.OBSERVATION_STATUS_MESSAGE not in span.attributes
+
+
+def test_openai_stream_mid_iteration_error_marks_generation_error(
+    langfuse_memory_client, get_span, json_attr
+):
+    openai_client = lf_openai.OpenAI(api_key="test")
+    raw_response = DummySyncResponse()
+    first_chunk = _make_chat_stream_chunks()[0]
+    first_chunk.usage = SimpleNamespace(
+        prompt_tokens=3, completion_tokens=1, total_tokens=4
+    )
+
+    def failing_chunks():
+        yield first_chunk
+        raise RuntimeError("stream interrupted")
+
+    raw_stream = DummyOpenAIStream(failing_chunks(), raw_response)
+
+    with patch.object(openai_client.chat.completions, "_post", return_value=raw_stream):
+        stream = openai_client.chat.completions.create(
+            name="unit-openai-native-stream-error",
+            model="gpt-4o-mini",
+            messages=[{"role": "user", "content": "1 + 1 = ?"}],
+            temperature=0,
+            stream=True,
+        )
+
+    received = []
+    with pytest.raises(RuntimeError, match="stream interrupted"):
+        for chunk in stream:
+            received.append(chunk)
+
+    assert len(received) == 1
+
+    langfuse_memory_client.flush()
+    span = get_span("unit-openai-native-stream-error")
+
+    assert span.attributes[LangfuseOtelSpanAttributes.OBSERVATION_LEVEL] == "ERROR"
+    assert (
+        "stream interrupted"
+        in span.attributes[LangfuseOtelSpanAttributes.OBSERVATION_STATUS_MESSAGE]
+    )
+    assert span.attributes[LangfuseOtelSpanAttributes.OBSERVATION_OUTPUT] == "2"
+    assert (
+        span.attributes[LangfuseOtelSpanAttributes.OBSERVATION_COMPLETION_START_TIME]
+        is not None
+    )
+    assert json_attr(span, LangfuseOtelSpanAttributes.OBSERVATION_USAGE_DETAILS) == {
+        "prompt_tokens": 3,
+        "completion_tokens": 1,
+        "total_tokens": 4,
+    }
 
 
 @pytest.mark.asyncio
@@ -919,6 +977,65 @@ async def test_openai_async_stream_break_still_finalizes_generation(
         span.attributes[LangfuseOtelSpanAttributes.OBSERVATION_COMPLETION_START_TIME]
         is not None
     )
+    assert LangfuseOtelSpanAttributes.OBSERVATION_LEVEL not in span.attributes
+    assert LangfuseOtelSpanAttributes.OBSERVATION_STATUS_MESSAGE not in span.attributes
+
+
+@pytest.mark.asyncio
+async def test_openai_async_stream_mid_iteration_error_marks_generation_error(
+    langfuse_memory_client, get_span, json_attr
+):
+    openai_client = lf_openai.AsyncOpenAI(api_key="test")
+    first_chunk = _make_chat_stream_chunks()[0]
+    first_chunk.usage = SimpleNamespace(
+        prompt_tokens=3, completion_tokens=1, total_tokens=4
+    )
+
+    class FailingAsyncStream(lf_openai.AsyncStream):
+        def __init__(self, response) -> None:
+            self.response = response
+            self._iterator = self._stream()
+
+        async def _stream(self):
+            yield first_chunk
+            raise RuntimeError("async stream interrupted")
+
+    raw_stream = FailingAsyncStream(DummyAsyncResponse())
+
+    with patch.object(openai_client.chat.completions, "_post", return_value=raw_stream):
+        stream = await openai_client.chat.completions.create(
+            name="unit-openai-native-async-stream-error",
+            model="gpt-4o-mini",
+            messages=[{"role": "user", "content": "1 + 1 = ?"}],
+            temperature=0,
+            stream=True,
+        )
+
+    received = []
+    with pytest.raises(RuntimeError, match="async stream interrupted"):
+        async for chunk in stream:
+            received.append(chunk)
+
+    assert len(received) == 1
+
+    langfuse_memory_client.flush()
+    span = get_span("unit-openai-native-async-stream-error")
+
+    assert span.attributes[LangfuseOtelSpanAttributes.OBSERVATION_LEVEL] == "ERROR"
+    assert (
+        "async stream interrupted"
+        in span.attributes[LangfuseOtelSpanAttributes.OBSERVATION_STATUS_MESSAGE]
+    )
+    assert span.attributes[LangfuseOtelSpanAttributes.OBSERVATION_OUTPUT] == "2"
+    assert (
+        span.attributes[LangfuseOtelSpanAttributes.OBSERVATION_COMPLETION_START_TIME]
+        is not None
+    )
+    assert json_attr(span, LangfuseOtelSpanAttributes.OBSERVATION_USAGE_DETAILS) == {
+        "prompt_tokens": 3,
+        "completion_tokens": 1,
+        "total_tokens": 4,
+    }
 
 
 def test_fallback_sync_stream_finalizes_once():
@@ -1020,6 +1137,58 @@ async def test_fallback_async_stream_aclose_finalizes_once():
     await wrapper.aclose()
 
     assert generation.end_calls == 1
+
+
+def test_fallback_sync_stream_mid_iteration_error_marks_generation_error():
+    resource = SimpleNamespace(object="Completions", type="chat")
+    generation = DummyGeneration()
+
+    def fallback_stream():
+        yield _make_single_chunk_stream()
+        raise RuntimeError("fallback sync error")
+
+    wrapper = lf_openai_module.LangfuseResponseGeneratorSync(
+        resource=resource,
+        response=fallback_stream(),
+        generation=generation,
+    )
+
+    with pytest.raises(RuntimeError, match="fallback sync error"):
+        list(wrapper)
+
+    assert generation.end_calls == 1
+    assert any(
+        u.get("level") == "ERROR"
+        and "fallback sync error" in u.get("status_message", "")
+        for u in generation.updates
+    )
+
+
+@pytest.mark.asyncio
+async def test_fallback_async_stream_mid_iteration_error_marks_generation_error():
+    resource = SimpleNamespace(object="Completions", type="chat")
+    generation = DummyGeneration()
+
+    async def fallback_stream():
+        yield _make_single_chunk_stream()
+        raise RuntimeError("fallback async error")
+
+    wrapper = lf_openai_module.LangfuseResponseGeneratorAsync(
+        resource=resource,
+        response=fallback_stream(),
+        generation=generation,
+    )
+
+    with pytest.raises(RuntimeError, match="fallback async error"):
+        async for _ in wrapper:
+            pass
+
+    assert generation.end_calls == 1
+    assert any(
+        u.get("level") == "ERROR"
+        and "fallback async error" in u.get("status_message", "")
+        for u in generation.updates
+    )
 
 
 def test_embedding_exports_dimensions_and_count(

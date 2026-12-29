@@ -1043,6 +1043,7 @@ def _finalize_stream_response(
     generation: LangfuseGeneration,
     completion_start_time: Optional[datetime],
     model_parameters: Optional[Any] = None,
+    error: Optional[Exception] = None,
 ) -> None:
     try:
         model, completion, usage, metadata, service_tier = (
@@ -1065,6 +1066,11 @@ def _finalize_stream_response(
     except Exception:
         pass
     finally:
+        if error is not None:
+            generation.update(
+                level="ERROR",
+                status_message=str(error),
+            )
         generation.end()
 
 
@@ -1089,7 +1095,7 @@ def _instrument_openai_stream(
     is_finalized = False
     close = response.close
 
-    def finalize_once() -> None:
+    def finalize_once(error: Optional[Exception] = None) -> None:
         nonlocal is_finalized
         if is_finalized:
             return
@@ -1101,12 +1107,14 @@ def _instrument_openai_stream(
             generation=generation,
             completion_start_time=completion_start_time,
             model_parameters=model_parameters,
+            error=error,
         )
 
     response._langfuse_finalize_once = finalize_once  # type: ignore[attr-defined]
 
     def traced_iterator() -> Any:
         nonlocal completion_start_time
+        stream_error: Optional[Exception] = None
         try:
             for item in raw_iterator:
                 items.append(item)
@@ -1115,8 +1123,11 @@ def _instrument_openai_stream(
                     completion_start_time = _get_timestamp()
 
                 yield item
+        except Exception as ex:
+            stream_error = ex
+            raise
         finally:
-            finalize_once()
+            finalize_once(error=stream_error)
 
     def traced_close() -> Any:
         try:
@@ -1151,7 +1162,7 @@ def _instrument_openai_async_stream(
     is_finalized = False
     close = response.close
 
-    async def finalize_once() -> None:
+    async def finalize_once(error: Optional[Exception] = None) -> None:
         nonlocal is_finalized
         if is_finalized:
             return
@@ -1163,12 +1174,14 @@ def _instrument_openai_async_stream(
             generation=generation,
             completion_start_time=completion_start_time,
             model_parameters=model_parameters,
+            error=error,
         )
 
     response._langfuse_finalize_once = finalize_once  # type: ignore[attr-defined]
 
     async def traced_iterator() -> Any:
         nonlocal completion_start_time
+        stream_error: Optional[Exception] = None
         try:
             async for item in raw_iterator:
                 items.append(item)
@@ -1177,8 +1190,11 @@ def _instrument_openai_async_stream(
                     completion_start_time = _get_timestamp()
 
                 yield item
+        except Exception as ex:
+            stream_error = ex
+            raise
         finally:
-            await finalize_once()
+            await finalize_once(error=stream_error)
 
     async def traced_close() -> Any:
         try:
@@ -1469,6 +1485,7 @@ class LangfuseResponseGeneratorSync:
         self._is_finalized = False
 
     def __iter__(self) -> Any:
+        stream_error: Optional[Exception] = None
         try:
             for i in self.response:
                 self.items.append(i)
@@ -1477,8 +1494,11 @@ class LangfuseResponseGeneratorSync:
                     self.completion_start_time = _get_timestamp()
 
                 yield i
+        except Exception as ex:
+            stream_error = ex
+            raise
         finally:
-            self._finalize()
+            self._finalize(error=stream_error)
 
     def __next__(self) -> Any:
         try:
@@ -1492,6 +1512,10 @@ class LangfuseResponseGeneratorSync:
 
         except StopIteration:
             self._finalize()
+
+            raise
+        except Exception as ex:
+            self._finalize(error=ex)
 
             raise
 
@@ -1510,7 +1534,7 @@ class LangfuseResponseGeneratorSync:
         finally:
             self._finalize()
 
-    def _finalize(self) -> None:
+    def _finalize(self, error: Optional[Exception] = None) -> None:
         if self._is_finalized:
             return
 
@@ -1521,6 +1545,7 @@ class LangfuseResponseGeneratorSync:
             generation=self.generation,
             completion_start_time=self.completion_start_time,
             model_parameters=self.model_parameters,
+            error=error,
         )
 
 
@@ -1543,6 +1568,7 @@ class LangfuseResponseGeneratorAsync:
         self._is_finalized = False
 
     async def __aiter__(self) -> Any:
+        stream_error: Optional[Exception] = None
         try:
             async for i in self.response:
                 self.items.append(i)
@@ -1551,8 +1577,11 @@ class LangfuseResponseGeneratorAsync:
                     self.completion_start_time = _get_timestamp()
 
                 yield i
+        except Exception as ex:
+            stream_error = ex
+            raise
         finally:
-            await self._finalize()
+            await self._finalize(error=stream_error)
 
     async def __anext__(self) -> Any:
         try:
@@ -1568,6 +1597,10 @@ class LangfuseResponseGeneratorAsync:
             await self._finalize()
 
             raise
+        except Exception as ex:
+            await self._finalize(error=ex)
+
+            raise
 
     async def __aenter__(self) -> Any:
         return self.__aiter__()
@@ -1575,7 +1608,7 @@ class LangfuseResponseGeneratorAsync:
     async def __aexit__(self, exc_type: Any, exc_value: Any, traceback: Any) -> None:
         await self.aclose()
 
-    async def _finalize(self) -> None:
+    async def _finalize(self, error: Optional[Exception] = None) -> None:
         if self._is_finalized:
             return
 
@@ -1586,6 +1619,7 @@ class LangfuseResponseGeneratorAsync:
             generation=self.generation,
             completion_start_time=self.completion_start_time,
             model_parameters=self.model_parameters,
+            error=error,
         )
 
     async def close(self) -> None:
