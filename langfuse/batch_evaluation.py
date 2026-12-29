@@ -487,6 +487,10 @@ class BatchEvaluationResumeToken:
         last_page_ids: IDs of the observations on the last processed page. A
             resumed run skips these, because unmerged duplicate rows of one
             observation can span a page boundary.
+        fallback_timestamp: Inclusive start-time bound used when resuming
+            without a cursor. Later cursors must continue the same bounded query.
+        fallback_id: Already processed observation at that bound. It may occur
+            on a later page when several observations share a start time.
         items_processed: Number of items successfully processed so far, including
             items processed by the runs this token was resumed from.
 
@@ -534,6 +538,8 @@ class BatchEvaluationResumeToken:
         items_processed: int,
         cursor: Optional[str] = None,
         last_page_ids: Optional[List[str]] = None,
+        fallback_timestamp: Optional[str] = None,
+        fallback_id: Optional[str] = None,
     ):
         """Initialize BatchEvaluationResumeToken with the provided state.
 
@@ -544,6 +550,9 @@ class BatchEvaluationResumeToken:
             items_processed: Count of items processed before interruption.
             cursor: Cursor of the next page to fetch.
             last_page_ids: IDs of the observations on the last processed page.
+            fallback_timestamp: Original start-time bound for a cursor issued
+                after a timestamp-based resume.
+            fallback_id: Observation to skip at the original start-time bound.
 
         Note:
             All arguments must be provided as keywords.
@@ -554,6 +563,11 @@ class BatchEvaluationResumeToken:
         self.last_processed_id = last_processed_id
         self.items_processed = items_processed
         self.last_page_ids = last_page_ids
+        if cursor is None and last_processed_timestamp:
+            fallback_timestamp = last_processed_timestamp
+            fallback_id = last_processed_id
+        self.fallback_timestamp = fallback_timestamp
+        self.fallback_id = fallback_id
 
 
 class BatchEvaluationResult:
@@ -911,13 +925,7 @@ class BatchEvaluationRunner:
         last_item_id = resume_from.last_processed_id if resume_from else ""
         # The start-time fallback is inclusive so tied items are not lost; skip
         # the one item the token says was already processed.
-        resumed_item_id = (
-            resume_from.last_processed_id
-            if resume_from is not None
-            and resume_from.cursor is None
-            and resume_from.last_processed_timestamp
-            else None
-        )
+        resumed_item_id = resume_from.fallback_id if resume_from else None
         previous_page_ids: Set[Optional[str]] = set(
             (resume_from.last_page_ids or []) if resume_from else []
         )
@@ -941,6 +949,10 @@ class BatchEvaluationRunner:
                 last_processed_timestamp=last_item_timestamp,
                 last_processed_id=last_item_id,
                 items_processed=previously_processed + total_items_processed,
+                fallback_timestamp=resume_from.fallback_timestamp
+                if resume_from
+                else None,
+                fallback_id=resumed_item_id,
                 last_page_ids=sorted(
                     item_id for item_id in previous_page_ids if item_id is not None
                 ),
@@ -1411,20 +1423,15 @@ class BatchEvaluationRunner:
                 raise ValueError(message)
             conditions.extend(parsed)
 
-        # Results are ordered by start time descending, so items that remain
-        # after the last processed one started before it. The cursor resumes
-        # exactly; the timestamp is the fallback for tokens without a cursor.
-        if (
-            resume_from is not None
-            and resume_from.cursor is None
-            and resume_from.last_processed_timestamp
-        ):
+        # Once a timestamp fallback narrows the query, its cursor is relative
+        # to that same bound, even as the last processed observation changes.
+        if resume_from is not None and resume_from.fallback_timestamp:
             conditions.append(
                 {
                     "type": "datetime",
                     "column": "startTime",
                     "operator": "<=",
-                    "value": resume_from.last_processed_timestamp,
+                    "value": resume_from.fallback_timestamp,
                 }
             )
 

@@ -309,6 +309,42 @@ async def test_resume_without_cursor_falls_back_to_start_time_bound():
 
 
 @pytest.mark.asyncio
+async def test_cursor_after_timestamp_resume_keeps_the_bound_and_skips_the_original_item():
+    tied_time = BASE_TIME + timedelta(seconds=3)
+    runner, api, client = make_runner(
+        [make_observation(i) for i in range(6)]
+        + [make_observation(9, observation_id="obs-tied", start_time=tied_time)]
+    )
+    token = BatchEvaluationResumeToken(
+        filter=None,
+        last_processed_timestamp=tied_time.isoformat(),
+        last_processed_id="obs-3",
+        items_processed=3,
+    )
+
+    # Stop between the tied observations and persist the new, cursor-based token.
+    first = await run(runner, resume_from=token, max_items=1)
+    assert list(first.item_evaluations) == ["obs-tied"]
+    assert first.resume_token.cursor == "1"
+    restored = BatchEvaluationResumeToken(
+        **json.loads(json.dumps(vars(first.resume_token)))
+    )
+    second = await run(runner, resume_from=restored, max_items=2)
+    assert (
+        second.resume_token.last_processed_timestamp != token.last_processed_timestamp
+    )
+    third = await run(runner, resume_from=second.resume_token)
+
+    assert [*second.item_evaluations, *third.item_evaluations] == [
+        "obs-2",
+        "obs-1",
+        "obs-0",
+    ]
+    assert client.create_score.call_count == 4
+    assert all(call["filter"] == api.calls[0]["filter"] for call in api.calls[1:])
+
+
+@pytest.mark.asyncio
 async def test_resume_reuses_the_token_filter_and_rejects_a_different_one():
     runner, api, _ = make_runner([make_observation(i) for i in range(4)])
     token_filter = json.dumps(
