@@ -2,7 +2,18 @@
 
 import re
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple, TypedDict, Union
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    List,
+    Literal,
+    Optional,
+    Sequence,
+    Tuple,
+    TypedDict,
+    Union,
+)
 
 from langfuse.api import (
     CreateDatasetItemRequest,  # noqa
@@ -298,6 +309,30 @@ class ChatPromptClient(BasePromptClient):
                     ),
                 )
 
+    @staticmethod
+    def _transform_message_content(
+        content: Any, transform: Callable[[str], str]
+    ) -> Any:
+        if isinstance(content, str):
+            return transform(content)
+
+        if isinstance(content, list):
+            transformed_parts: List[Any] = []
+            for part in content:
+                if (
+                    isinstance(part, dict)
+                    and part.get("type") == "text"
+                    and isinstance(part.get("text"), str)
+                ):
+                    transformed_part = dict(part)
+                    transformed_part["text"] = transform(part["text"])
+                    transformed_parts.append(transformed_part)
+                else:
+                    transformed_parts.append(part)
+            return transformed_parts
+
+        return content
+
     def compile(
         self,
         **kwargs: Union[str, Any],
@@ -349,9 +384,11 @@ class ChatPromptClient(BasePromptClient):
                                 # Ensure role and content are always present
                                 compiled_msg["role"] = msg.get("role", "NOT_GIVEN")
                                 compiled_msg["content"] = (
-                                    TemplateParser.compile_template(
-                                        msg.get("content", ""),  # type: ignore
-                                        kwargs,
+                                    self._transform_message_content(
+                                        msg.get("content", ""),
+                                        lambda text: TemplateParser.compile_template(
+                                            text, kwargs
+                                        ),
                                     )
                                 )
                                 compiled_messages.append(compiled_msg)
@@ -464,7 +501,10 @@ class ChatPromptClient(BasePromptClient):
                     langchain_messages.append(
                         (
                             msg["role"],  # type: ignore
-                            self._get_langchain_prompt_string(msg["content"]),  # type: ignore
+                            self._transform_message_content(
+                                msg["content"],  # type: ignore
+                                self._get_langchain_prompt_string,
+                            ),
                         ),
                     )
 
