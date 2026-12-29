@@ -687,3 +687,28 @@ def test_observe_does_not_leak_langfuse_secret_in_captured_input(
         "args": ["<Langfuse>"],
         "kwargs": {"item": {"prompt": "hello", "langfuse": "<Langfuse>"}},
     }
+
+
+def test_slotted_object_single_string_slots_and_cycles():
+    class _SingleSlot:
+        __slots__ = "query"
+
+        def __init__(self, query: str) -> None:
+            self.query = query
+
+    class _SlotNode:
+        __slots__ = ("next",)
+
+        def __init__(self) -> None:
+            self.next: object = None
+
+    serializer = EventSerializer()
+    assert json.loads(serializer.encode(_SingleSlot("SELECT 1"))) == {
+        "query": "SELECT 1"
+    }
+
+    node = _SlotNode()
+    node.next = node
+    assert json.loads(serializer.encode(node)) == {"next": "_SlotNode"}
+    # Reusable across subsequent encodes without leaking into `self.seen`
+    assert json.loads(serializer.encode(node)) == {"next": "_SlotNode"}
