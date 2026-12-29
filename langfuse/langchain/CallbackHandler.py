@@ -1,7 +1,9 @@
+import threading
+import weakref
 from collections import OrderedDict
 from contextlib import contextmanager
-from contextvars import Token
-from dataclasses import dataclass, field
+from contextvars import ContextVar, Token
+from dataclasses import dataclass, field, replace
 from typing import (
     Any,
     Dict,
@@ -18,8 +20,8 @@ from typing import (
 from uuid import UUID
 
 import pydantic
-from opentelemetry import context, trace
-from opentelemetry.util._decorator import _AgnosticContextManager
+from opentelemetry import baggage, context, trace
+from opentelemetry.context import _RUNTIME_CONTEXT
 
 from langfuse import propagate_attributes
 from langfuse._client.attributes import LangfuseOtelSpanAttributes
@@ -27,6 +29,7 @@ from langfuse._client.client import Langfuse
 from langfuse._client.get_client import get_client
 from langfuse._client.propagation import (
     _detach_context_token_safely,
+    _get_propagated_baggage_key,
     _get_propagated_context_key,
     propagated_keys,
 )
@@ -65,6 +68,14 @@ except ImportError:
         "Please install langchain-core>=1 to use the Langfuse langchain integration: 'pip install \"langchain-core>=1\"'"
     )
 
+_var_child_runnable_config: Optional[ContextVar[Any]]
+try:
+    from langchain_core.runnables.config import (
+        var_child_runnable_config as _var_child_runnable_config,
+    )
+except ImportError:
+    _var_child_runnable_config = None
+
 LANGSMITH_TAG_HIDDEN: str = "langsmith:hidden"
 CONTROL_FLOW_EXCEPTION_TYPES: Set[Type[BaseException]] = set()
 LANGGRAPH_COMMAND_TYPE: Optional[Type[Any]] = None
@@ -95,8 +106,354 @@ class _RunState:
 class _RootRunState:
     run_ids: Set[UUID] = field(default_factory=set)
     resume_key: Optional[str] = None
-    propagation_context_manager: Optional[_AgnosticContextManager] = None
+    base_context: Optional[context.Context] = None
     propagation_context: Optional[context.Context] = None
+    outer_span_key: Optional[tuple[int, int]] = None
+
+
+@dataclass(frozen=True)
+class _AttachedContextEntry:
+    handler_ref: weakref.ReferenceType["LangchainCallbackHandler"]
+    attachment_id: object
+    run_id: UUID
+    root_run_id: UUID
+    callback_type: str
+    nesting_parent_run_id: Optional[UUID]
+    is_top_level: bool
+    span: trace.Span
+    base_context: context.Context
+    restore_context: context.Context
+    attached_context: context.Context
+    token: Optional[Token[context.Context]]
+
+
+_CALLBACK_ATTACHMENT_KEY = context.create_key("langfuse_langchain_callback_attachment")
+
+_ACTIVE_CALLBACK_CONTEXTS: ContextVar[tuple[_AttachedContextEntry, ...]] = ContextVar(
+    "langfuse_langchain_active_callback_contexts",
+    default=(),
+)
+
+_MAX_STALE_CALLBACK_CONTEXTS = 32
+_STALE_CALLBACK_CONTEXTS: ContextVar[tuple[_AttachedContextEntry, ...]] = ContextVar(
+    "langfuse_langchain_stale_callback_contexts",
+    default=(),
+)
+
+_OUTER_SPAN_LOCK = threading.Lock()
+_ACTIVE_OUTER_SPAN_ROOTS: Dict[tuple[int, int], Set[UUID]] = {}
+
+_ALL_PROPAGATED_CONTEXT_KEYS: tuple[str, ...] = tuple(
+    _get_propagated_context_key(key) for key in (*propagated_keys, "attach_skills")
+)
+
+
+def _get_current_runnable_parent_run_id() -> Optional[UUID]:
+    if _var_child_runnable_config is None:
+        return None
+
+    child_config = _var_child_runnable_config.get()
+    if not isinstance(child_config, dict):
+        return None
+
+    callbacks = child_config.get("callbacks")
+    parent_run_id = getattr(callbacks, "parent_run_id", None)
+    return parent_run_id if isinstance(parent_run_id, UUID) else None
+
+
+def _is_entry_live(entry: _AttachedContextEntry) -> bool:
+    handler = entry.handler_ref()
+    return handler is not None and entry.run_id in handler._runs
+
+
+def _context_belongs_to_entry(
+    current_context: context.Context, entry: _AttachedContextEntry
+) -> bool:
+    if current_context is entry.attached_context:
+        return True
+
+    if current_context.get(_CALLBACK_ATTACHMENT_KEY) is not entry.attachment_id:
+        return False
+
+    current_span = trace.get_current_span(current_context)
+    if entry.span.get_span_context().is_valid:
+        return current_span is entry.span
+    return not current_span.get_span_context().is_valid
+
+
+def _restore_attachment_key(
+    ctx: context.Context, target_context: context.Context
+) -> context.Context:
+    target_attachment = target_context.get(_CALLBACK_ATTACHMENT_KEY)
+    if target_attachment is None:
+        if _CALLBACK_ATTACHMENT_KEY not in ctx:
+            return ctx
+        return context.Context(
+            {k: v for k, v in ctx.items() if k != _CALLBACK_ATTACHMENT_KEY}
+        )
+    if ctx.get(_CALLBACK_ATTACHMENT_KEY) is target_attachment:
+        return ctx
+    return context.set_value(_CALLBACK_ATTACHMENT_KEY, target_attachment, ctx)
+
+
+def _replace_propagated_attributes_context(
+    current_context: context.Context,
+    *,
+    source_context: context.Context,
+    target_context: context.Context,
+) -> context.Context:
+    # Value-based isolation: entries in current_context that still match
+    # source_context are treated as inherited from the sibling run and replaced
+    # with target_context (preserving non-Langfuse keys and distinct overrides).
+    updated: Dict[str, Any] = dict(current_context)
+    changed = False
+
+    for context_key in _ALL_PROPAGATED_CONTEXT_KEYS:
+        current_value = current_context.get(context_key)
+        source_value = source_context.get(context_key)
+        target_value = target_context.get(context_key)
+
+        new_value: Any
+        if isinstance(current_value, dict):
+            external_entries = {
+                k: v
+                for k, v in current_value.items()
+                if not isinstance(source_value, dict)
+                or k not in source_value
+                or source_value[k] != v
+            }
+            if isinstance(target_value, dict):
+                merged_dict = target_value | external_entries
+                new_value = merged_dict if merged_dict else None
+            else:
+                new_value = external_entries if external_entries else None
+        elif isinstance(current_value, list):
+            source_items = (
+                set(source_value) if isinstance(source_value, list) else set()
+            )
+            external_items = [
+                item for item in current_value if item not in source_items
+            ]
+            if isinstance(target_value, list):
+                merged_list = list(target_value) + [
+                    item for item in external_items if item not in target_value
+                ]
+                new_value = merged_list if merged_list else None
+            else:
+                new_value = external_items if external_items else None
+        elif current_value is None or current_value == source_value:
+            new_value = target_value
+        else:
+            new_value = current_value
+
+        if new_value is None:
+            if context_key in updated:
+                del updated[context_key]
+                changed = True
+        elif updated.get(context_key) != new_value:
+            updated[context_key] = new_value
+            changed = True
+
+    result = context.Context(updated) if changed else current_context
+
+    baggage_entries = baggage.get_all(context=result)
+    if not baggage_entries:
+        return result
+
+    # Reconcile Langfuse baggage independently from local OTel context values:
+    # only restore values already present in target_baggage so local-only
+    # (as_baggage=False) attributes are never promoted into outgoing baggage.
+    source_baggage = baggage.get_all(context=source_context)
+    target_baggage = baggage.get_all(context=target_context)
+    for key in propagated_keys:
+        context_key = _get_propagated_context_key(key)
+        baggage_key = _get_propagated_baggage_key(key)
+        source_value = source_context.get(context_key)
+
+        if key in ("metadata", "experiment_metadata", "experiment_item_metadata"):
+            prefix = f"{baggage_key}_"
+            source_dict = source_value if isinstance(source_value, dict) else {}
+            for b_key, b_val in list(baggage_entries.items()):
+                if not b_key.startswith(prefix):
+                    continue
+                meta_key = b_key[len(prefix) :]
+                inherited_from_source = (
+                    meta_key in source_dict and source_dict[meta_key] == b_val
+                ) or (b_key in source_baggage and source_baggage[b_key] == b_val)
+                if inherited_from_source and target_baggage.get(b_key) != b_val:
+                    if b_key in target_baggage:
+                        result = baggage.set_baggage(
+                            name=b_key,
+                            value=target_baggage[b_key],
+                            context=result,
+                        )
+                    else:
+                        result = baggage.remove_baggage(name=b_key, context=result)
+        elif baggage_key in baggage_entries:
+            b_val = baggage_entries[baggage_key]
+            if isinstance(b_val, list):
+                source_b_val = source_baggage.get(baggage_key)
+                source_items = (
+                    set(source_value) if isinstance(source_value, list) else set()
+                )
+                if isinstance(source_b_val, list):
+                    source_items |= set(source_b_val)
+                target_b_val = target_baggage.get(baggage_key)
+                target_items = (
+                    list(target_b_val) if isinstance(target_b_val, list) else []
+                )
+                target_item_set = set(target_items)
+                if any(
+                    item in source_items and item not in target_item_set
+                    for item in b_val
+                ):
+                    external_b_items = [
+                        item for item in b_val if item not in source_items
+                    ]
+                    merged_b_items = target_items + [
+                        item for item in external_b_items if item not in target_item_set
+                    ]
+                    if merged_b_items:
+                        result = baggage.set_baggage(
+                            name=baggage_key,
+                            value=cast(Any, merged_b_items),
+                            context=result,
+                        )
+                    else:
+                        result = baggage.remove_baggage(
+                            name=baggage_key, context=result
+                        )
+            elif (
+                (
+                    source_value is not None
+                    and b_val
+                    == (
+                        str(source_value)
+                        if isinstance(source_value, int)
+                        else source_value
+                    )
+                )
+                or (
+                    baggage_key in source_baggage
+                    and source_baggage[baggage_key] == b_val
+                )
+            ) and target_baggage.get(baggage_key) != b_val:
+                if baggage_key in target_baggage:
+                    result = baggage.set_baggage(
+                        name=baggage_key,
+                        value=target_baggage[baggage_key],
+                        context=result,
+                    )
+                else:
+                    result = baggage.remove_baggage(name=baggage_key, context=result)
+
+    return result
+
+
+def _restore_otel_context(
+    target_context: context.Context,
+    *,
+    token: Optional[Token[context.Context]] = None,
+) -> None:
+    if token is not None:
+        try:
+            _RUNTIME_CONTEXT.detach(token)
+            return
+        except Exception:
+            pass
+
+    context.attach(target_context)
+
+
+def _restore_otel_context_for_entry(entry: _AttachedContextEntry) -> bool:
+    current_context = context.get_current()
+    if current_context is entry.attached_context:
+        _restore_otel_context(entry.restore_context, token=entry.token)
+        return True
+
+    if not _context_belongs_to_entry(current_context, entry):
+        return False
+
+    patched_context = _replace_propagated_attributes_context(
+        current_context,
+        source_context=entry.attached_context,
+        target_context=entry.restore_context,
+    )
+    restore_span = trace.get_current_span(entry.restore_context)
+    patched_context = trace.set_span_in_context(restore_span, patched_context)
+    patched_context = _restore_attachment_key(patched_context, entry.restore_context)
+    context.attach(patched_context)
+    return False
+
+
+def _remember_stale_entry(entry: _AttachedContextEntry) -> None:
+    stale = _STALE_CALLBACK_CONTEXTS.get()
+    stale_entry = replace(entry, token=None)
+    _STALE_CALLBACK_CONTEXTS.set((*stale, stale_entry)[-_MAX_STALE_CALLBACK_CONTEXTS:])
+
+
+def _unwind_stale_entries() -> None:
+    stale = _STALE_CALLBACK_CONTEXTS.get()
+    if not stale:
+        return
+
+    # Keep entries in the bounded ring buffer because multiple nested external
+    # tokens can re-expose the same ended span on successive detaches.
+    visited_indices: Set[int] = set()
+    while True:
+        current_context = context.get_current()
+        match_index: Optional[int] = None
+        for index in range(len(stale) - 1, -1, -1):
+            if index in visited_indices:
+                continue
+            entry = stale[index]
+            if _context_belongs_to_entry(current_context, entry):
+                match_index = index
+                break
+
+        if match_index is None:
+            break
+
+        visited_indices.add(match_index)
+        entry = stale[match_index]
+        if not _restore_otel_context_for_entry(entry):
+            if _context_belongs_to_entry(context.get_current(), entry):
+                break
+
+
+def _prune_dead_entries() -> tuple[_AttachedContextEntry, ...]:
+    stack = _ACTIVE_CALLBACK_CONTEXTS.get()
+    if stack and not all(_is_entry_live(entry) for entry in stack):
+        entries = list(stack)
+        index = len(entries) - 1
+        while index >= 0:
+            entry = entries[index]
+            if _is_entry_live(entry):
+                index -= 1
+                continue
+
+            if index == len(entries) - 1:
+                entries.pop()
+                if not _restore_otel_context_for_entry(entry):
+                    _remember_stale_entry(entry)
+            else:
+                next_entry = entries[index + 1]
+                if next_entry.restore_context is entry.attached_context:
+                    entries[index + 1] = replace(
+                        next_entry,
+                        restore_context=entry.restore_context,
+                        token=None,
+                    )
+                else:
+                    _remember_stale_entry(entry)
+                entries.pop(index)
+            index -= 1
+
+        stack = tuple(entries)
+        _ACTIVE_CALLBACK_CONTEXTS.set(stack)
+
+    _unwind_stale_entries()
+    return stack
 
 
 class _PendingResumeTraceContextStore:
@@ -161,7 +518,6 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
                 LangfuseRetriever,
             ],
         ] = {}
-        self._context_tokens: Dict[UUID, Token] = {}
         self._prompt_to_parent_run_map: Dict[UUID, Any] = {}
         self._updated_completion_start_time_memo: Set[UUID] = set()
         self._trace_context = trace_context
@@ -565,49 +921,76 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
                 serialized, "chain", **kwargs
             )
 
-            # Handle trace attribute propagation at the root of the chain
-            if parent_run_id is None:
-                parsed_trace_attributes = self._parse_langfuse_trace_attributes(
-                    metadata=metadata, tags=tags
+            obs = self._get_parent_observation(parent_run_id)
+            nesting_parent_run_id = _get_current_runnable_parent_run_id()
+            if isinstance(obs, Langfuse):
+                base_context, is_sibling = self._get_top_level_chain_base_context(
+                    nesting_parent_run_id=nesting_parent_run_id,
                 )
-
-                propagation_context_manager = propagate_attributes(
-                    user_id=parsed_trace_attributes.get("user_id", None),
-                    session_id=parsed_trace_attributes.get("session_id", None),
-                    tags=parsed_trace_attributes.get("tags", None),
-                    metadata=parsed_trace_attributes.get("metadata", None),
-                    trace_name=parsed_trace_attributes.get("trace_name", None),
-                )
-
                 root_run_state = self._get_root_run_state(run_id)
-                if root_run_state is not None:
-                    root_run_state.propagation_context_manager = (
-                        propagation_context_manager
+                if parent_run_id is None and root_run_state is not None:
+                    root_run_state.base_context = base_context
+
+                run_context = base_context
+                if parent_run_id is None:
+                    parsed_trace_attributes = self._parse_langfuse_trace_attributes(
+                        metadata=metadata, tags=tags
+                    )
+                    base_span = trace.get_current_span(base_context)
+                    has_concurrent_outer_sibling = self._register_outer_span_root(
+                        run_id=run_id, base_span=base_span
+                    )
+                    propagation_base_context = (
+                        trace.set_span_in_context(trace.INVALID_SPAN, base_context)
+                        if (is_sibling or has_concurrent_outer_sibling)
+                        and base_span.get_span_context().is_valid
+                        else base_context
+                    )
+                    with self._use_context(propagation_base_context):
+                        with propagate_attributes(
+                            user_id=parsed_trace_attributes.get("user_id", None),
+                            session_id=parsed_trace_attributes.get("session_id", None),
+                            tags=parsed_trace_attributes.get("tags", None),
+                            metadata=parsed_trace_attributes.get("metadata", None),
+                            trace_name=parsed_trace_attributes.get("trace_name", None),
+                        ):
+                            propagated_context = context.get_current()
+
+                    run_context = (
+                        trace.set_span_in_context(base_span, propagated_context)
+                        if propagation_base_context is not base_context
+                        else propagated_context
+                    )
+                    if root_run_state is not None:
+                        root_run_state.propagation_context = run_context
+
+                with self._use_context(run_context):
+                    resume_key, trace_context = self._take_root_trace_context(
+                        inputs=inputs, metadata=metadata
+                    )
+                    span = obs.start_observation(
+                        trace_context=trace_context,
+                        name=span_name,
+                        as_type=observation_type,
+                        metadata=span_metadata,
+                        input=inputs,
+                        level=cast(
+                            Literal["DEBUG", "DEFAULT", "WARNING", "ERROR"] | None,
+                            span_level,
+                        ),
                     )
 
-                propagation_context_manager.__enter__()
-
-                if root_run_state is not None:
-                    root_run_state.propagation_context = context.get_current()
-
-            obs = self._get_parent_observation(parent_run_id)
-            if isinstance(obs, Langfuse):
-                resume_key, trace_context = self._take_root_trace_context(
-                    inputs=inputs, metadata=metadata
-                )
-                span = obs.start_observation(
-                    trace_context=trace_context,
-                    name=span_name,
-                    as_type=observation_type,
-                    metadata=span_metadata,
-                    input=inputs,
-                    level=cast(
-                        Literal["DEBUG", "DEFAULT", "WARNING", "ERROR"] | None,
-                        span_level,
-                    ),
+                self._attach_observation(
+                    run_id,
+                    span,
+                    callback_type="chain",
+                    nesting_parent_run_id=nesting_parent_run_id,
+                    is_top_level=True,
+                    base_context=base_context,
+                    run_context=run_context,
                 )
             else:
-                with self._use_root_propagated_attributes(run_id):
+                with self._use_root_propagated_attributes(run_id) as child_context:
                     span = obs.start_observation(
                         name=span_name,
                         as_type=observation_type,
@@ -619,7 +1002,14 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
                         ),
                     )
 
-            self._attach_observation(run_id, span)
+                self._attach_observation(
+                    run_id,
+                    span,
+                    callback_type="chain",
+                    nesting_parent_run_id=nesting_parent_run_id,
+                    is_top_level=False,
+                    run_context=child_context,
+                )
 
             self.last_trace_id = self._runs[run_id].trace_id
 
@@ -629,7 +1019,6 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
                     resume_key=resume_key, trace_context=trace_context
                 )
                 if parent_run_id is None:
-                    self._exit_propagation_context(run_id)
                     self._reset(run_id)
             langfuse_logger.exception(e)
 
@@ -679,6 +1068,100 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
 
         return self._langfuse_client
 
+    @contextmanager
+    def _use_context(self, target_context: context.Context) -> Iterator[None]:
+        if context.get_current() is target_context:
+            yield
+            return
+
+        token = context.attach(target_context)
+        try:
+            yield
+        finally:
+            _detach_context_token_safely(token)
+
+    def _register_outer_span_root(self, *, run_id: UUID, base_span: trace.Span) -> bool:
+        span_context = base_span.get_span_context()
+        if not span_context.is_valid:
+            return False
+
+        outer_span_key = (span_context.trace_id, span_context.span_id)
+        root_run_state = self._get_root_run_state(run_id)
+        with _OUTER_SPAN_LOCK:
+            active_roots = _ACTIVE_OUTER_SPAN_ROOTS.setdefault(outer_span_key, set())
+            has_other_active_root = any(other_id != run_id for other_id in active_roots)
+            active_roots.add(run_id)
+            if root_run_state is not None:
+                root_run_state.outer_span_key = outer_span_key
+            return has_other_active_root
+
+    def _get_top_level_chain_base_context(
+        self,
+        *,
+        nesting_parent_run_id: Optional[UUID],
+    ) -> tuple[context.Context, bool]:
+        stack = _prune_dead_entries()
+        current_context = context.get_current()
+        if not stack:
+            return current_context, False
+
+        top_entry = stack[-1]
+        if not (
+            top_entry.is_top_level
+            and top_entry.callback_type == "chain"
+            and top_entry.nesting_parent_run_id == nesting_parent_run_id
+        ):
+            return current_context, False
+
+        if current_context is top_entry.attached_context:
+            return top_entry.base_context, True
+
+        if _context_belongs_to_entry(current_context, top_entry):
+            base_context = _replace_propagated_attributes_context(
+                current_context,
+                source_context=top_entry.attached_context,
+                target_context=top_entry.base_context,
+            )
+            base_span = trace.get_current_span(top_entry.base_context)
+            base_context = trace.set_span_in_context(base_span, base_context)
+            base_context = _restore_attachment_key(base_context, top_entry.base_context)
+            return base_context, True
+
+        return current_context, False
+
+    @contextmanager
+    def _observation_start_context(
+        self,
+        *,
+        run_id: UUID,
+        parent_run_id: Optional[UUID],
+        is_top_level: bool,
+    ) -> Iterator[context.Context]:
+        if is_top_level:
+            _prune_dead_entries()
+            base_context = context.get_current()
+            root_run_state = self._get_root_run_state(run_id)
+            if parent_run_id is None and root_run_state is not None:
+                root_run_state.base_context = base_context
+            yield base_context
+            return
+
+        with self._use_root_propagated_attributes(run_id) as child_context:
+            yield child_context
+
+    @staticmethod
+    def _get_sibling_base_context(
+        stack: tuple[_AttachedContextEntry, ...],
+    ) -> context.Context:
+        index = len(stack) - 1
+        while (
+            index > 0
+            and stack[index].restore_context is stack[index - 1].attached_context
+        ):
+            index -= 1
+
+        return stack[index].restore_context
+
     def _attach_observation(
         self,
         run_id: UUID,
@@ -690,12 +1173,39 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
             LangfuseSpan,
             LangfuseTool,
         ],
+        *,
+        callback_type: str,
+        nesting_parent_run_id: Optional[UUID],
+        is_top_level: bool,
+        base_context: Optional[context.Context] = None,
+        run_context: Optional[context.Context] = None,
     ) -> None:
-        ctx = trace.set_span_in_context(observation._otel_span)
+        stack = _prune_dead_entries()
+        prev_context = context.get_current()
+        ctx_base = prev_context if run_context is None else run_context
+        attachment_id = object()
+        ctx = trace.set_span_in_context(observation._otel_span, ctx_base)
+        ctx = context.set_value(_CALLBACK_ATTACHMENT_KEY, attachment_id, ctx)
         token = context.attach(ctx)
 
+        run_state = self._get_run_state(run_id)
+        root_run_id = run_state.root_run_id if run_state is not None else run_id
+        entry = _AttachedContextEntry(
+            handler_ref=weakref.ref(self),
+            attachment_id=attachment_id,
+            run_id=run_id,
+            root_run_id=root_run_id,
+            callback_type=callback_type,
+            nesting_parent_run_id=nesting_parent_run_id,
+            is_top_level=is_top_level,
+            span=observation._otel_span,
+            base_context=prev_context if base_context is None else base_context,
+            restore_context=prev_context,
+            attached_context=ctx,
+            token=token,
+        )
         self._runs[run_id] = observation
-        self._context_tokens[run_id] = token
+        _ACTIVE_CALLBACK_CONTEXTS.set((*stack, entry))
 
     def _detach_observation(
         self, run_id: UUID
@@ -709,10 +1219,34 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
             LangfuseTool,
         ]
     ]:
-        token = self._context_tokens.pop(run_id, None)
+        stack = _prune_dead_entries()
+        match_index: Optional[int] = None
+        for index in range(len(stack) - 1, -1, -1):
+            entry = stack[index]
+            if entry.handler_ref() is self and entry.run_id == run_id:
+                match_index = index
+                break
 
-        if token:
-            _detach_context_token_safely(token)
+        if match_index is not None:
+            entry = stack[match_index]
+            if match_index == len(stack) - 1:
+                _ACTIVE_CALLBACK_CONTEXTS.set(stack[:-1])
+                if not _restore_otel_context_for_entry(entry):
+                    _remember_stale_entry(entry)
+                _unwind_stale_entries()
+            else:
+                next_entry = stack[match_index + 1]
+                if next_entry.restore_context is entry.attached_context:
+                    next_entry = replace(
+                        next_entry,
+                        restore_context=entry.restore_context,
+                        token=None,
+                    )
+                else:
+                    _remember_stale_entry(entry)
+                _ACTIVE_CALLBACK_CONTEXTS.set(
+                    (*stack[:match_index], next_entry, *stack[match_index + 2 :])
+                )
 
         return cast(
             Union[
@@ -809,7 +1343,6 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
 
                 if parent_run_id is None:
                     self._clear_root_run_resume_key(run_id)
-                    self._exit_propagation_context(run_id)
 
                 span.end()
 
@@ -820,7 +1353,6 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
 
         finally:
             if parent_run_id is None:
-                self._exit_propagation_context(run_id)
                 self._reset(run_id)
 
     def on_chain_error(
@@ -856,7 +1388,6 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
                         )
                     else:
                         self._clear_root_run_resume_key(run_id)
-                    self._exit_propagation_context(run_id)
 
                 observation.end()
 
@@ -866,7 +1397,6 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
             self._deregister_langfuse_prompt(run_id)
 
             if parent_run_id is None:
-                self._exit_propagation_context(run_id)
                 self._reset(run_id)
 
     def on_chat_model_start(
@@ -975,17 +1505,25 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
             )
 
             parent_observation = self._get_parent_observation(parent_run_id)
-            if isinstance(parent_observation, Langfuse):
-                span = parent_observation.start_observation(
-                    trace_context=self._trace_context,
-                    name=self.get_langchain_run_name(serialized, **kwargs),
-                    as_type=observation_type,
-                    input=tool_input,
-                    metadata=meta,
-                    level="DEBUG" if tags and LANGSMITH_TAG_HIDDEN in tags else None,
-                )
-            else:
-                with self._use_root_propagated_attributes(run_id):
+            is_top_level = isinstance(parent_observation, Langfuse)
+            nesting_parent_run_id = _get_current_runnable_parent_run_id()
+            with self._observation_start_context(
+                run_id=run_id,
+                parent_run_id=parent_run_id,
+                is_top_level=is_top_level,
+            ) as run_context:
+                if isinstance(parent_observation, Langfuse):
+                    span = parent_observation.start_observation(
+                        trace_context=self._trace_context,
+                        name=self.get_langchain_run_name(serialized, **kwargs),
+                        as_type=observation_type,
+                        input=tool_input,
+                        metadata=meta,
+                        level="DEBUG"
+                        if tags and LANGSMITH_TAG_HIDDEN in tags
+                        else None,
+                    )
+                else:
                     span = parent_observation.start_observation(
                         name=self.get_langchain_run_name(serialized, **kwargs),
                         as_type=observation_type,
@@ -996,7 +1534,15 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
                         else None,
                     )
 
-            self._attach_observation(run_id, span)
+            self._attach_observation(
+                run_id,
+                span,
+                callback_type="tool",
+                nesting_parent_run_id=nesting_parent_run_id,
+                is_top_level=is_top_level,
+                base_context=run_context if is_top_level else None,
+                run_context=run_context,
+            )
 
         except Exception as e:
             langfuse_logger.exception(e)
@@ -1030,20 +1576,26 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
                 serialized, "retriever", **kwargs
             )
             parent_observation = self._get_parent_observation(parent_run_id)
-            if isinstance(parent_observation, Langfuse):
-                span = parent_observation.start_observation(
-                    trace_context=self._trace_context,
-                    name=span_name,
-                    as_type=observation_type,
-                    metadata=span_metadata,
-                    input=query,
-                    level=cast(
-                        Optional[Literal["DEBUG", "DEFAULT", "WARNING", "ERROR"]],
-                        span_level,
-                    ),
-                )
-            else:
-                with self._use_root_propagated_attributes(run_id):
+            is_top_level = isinstance(parent_observation, Langfuse)
+            nesting_parent_run_id = _get_current_runnable_parent_run_id()
+            with self._observation_start_context(
+                run_id=run_id,
+                parent_run_id=parent_run_id,
+                is_top_level=is_top_level,
+            ) as run_context:
+                if isinstance(parent_observation, Langfuse):
+                    span = parent_observation.start_observation(
+                        trace_context=self._trace_context,
+                        name=span_name,
+                        as_type=observation_type,
+                        metadata=span_metadata,
+                        input=query,
+                        level=cast(
+                            Optional[Literal["DEBUG", "DEFAULT", "WARNING", "ERROR"]],
+                            span_level,
+                        ),
+                    )
+                else:
                     span = parent_observation.start_observation(
                         name=span_name,
                         as_type=observation_type,
@@ -1055,7 +1607,15 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
                         ),
                     )
 
-            self._attach_observation(run_id, span)
+            self._attach_observation(
+                run_id,
+                span,
+                callback_type="retriever",
+                nesting_parent_run_id=nesting_parent_run_id,
+                is_top_level=is_top_level,
+                base_context=run_context if is_top_level else None,
+                run_context=run_context,
+            )
 
         except Exception as e:
             langfuse_logger.exception(e)
@@ -1227,18 +1787,43 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
             }
 
             parent_observation = self._get_parent_observation(parent_run_id)
-            if isinstance(parent_observation, Langfuse):
-                generation = parent_observation.start_observation(
-                    trace_context=self._trace_context,
-                    as_type="generation",
-                    **content,
-                )  # type: ignore
-            else:
-                with self._use_root_propagated_attributes(run_id):
+            is_top_level = isinstance(parent_observation, Langfuse)
+            nesting_parent_run_id = _get_current_runnable_parent_run_id()
+            batch_size = kwargs.get("batch_size")
+            is_batched_llm = isinstance(batch_size, int) and batch_size > 1
+
+            with self._observation_start_context(
+                run_id=run_id,
+                parent_run_id=parent_run_id,
+                is_top_level=is_top_level,
+            ) as run_context:
+                if isinstance(parent_observation, Langfuse):
+                    generation = parent_observation.start_observation(
+                        trace_context=self._trace_context,
+                        as_type="generation",
+                        **content,
+                    )  # type: ignore
+                else:
                     generation = parent_observation.start_observation(
                         as_type="generation", **content
                     )  # type: ignore
-            self._attach_observation(run_id, generation)
+
+            # Multi-input generate()/agenerate() starts all prompts up front and
+            # BaseChatModel.generate() stops emitting end callbacks for untouched
+            # items when an item fails mid-batch. Keeping batched generations out
+            # of the ambient OTel context prevents sibling nesting and leaked spans.
+            if is_batched_llm:
+                self._runs[run_id] = generation
+            else:
+                self._attach_observation(
+                    run_id,
+                    generation,
+                    callback_type="llm",
+                    nesting_parent_run_id=nesting_parent_run_id,
+                    is_top_level=is_top_level,
+                    base_context=run_context if is_top_level else None,
+                    run_context=run_context,
+                )
 
             self.last_trace_id = self._runs[run_id].trace_id
 
@@ -1402,23 +1987,83 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
             self._run_states.pop(root_run_id, None)
             return
 
+        if root_run_state.outer_span_key is not None:
+            with _OUTER_SPAN_LOCK:
+                active_roots = _ACTIVE_OUTER_SPAN_ROOTS.get(
+                    root_run_state.outer_span_key
+                )
+                if active_roots is not None:
+                    active_roots.discard(run_state.root_run_id)
+                    if not active_roots:
+                        _ACTIVE_OUTER_SPAN_ROOTS.pop(
+                            root_run_state.outer_span_key, None
+                        )
+
         for run_id in root_run_state.run_ids:
             self._run_states.pop(run_id, None)
 
     @contextmanager
-    def _use_root_propagated_attributes(self, run_id: UUID) -> Iterator[None]:
+    def _use_root_propagated_attributes(
+        self, run_id: UUID
+    ) -> Iterator[context.Context]:
         # Async LangChain runs sync handlers in a copied context per callback, so
         # attributes the root run propagated are missing when children start.
+        run_state = self._get_run_state(run_id)
+        root_run_id = run_state.root_run_id if run_state is not None else run_id
         root_run_state = self._get_root_run_state(run_id)
         root_context = (
             root_run_state.propagation_context if root_run_state is not None else None
         )
 
-        if root_context is None:
-            yield
+        stack = _prune_dead_entries()
+        current_context = context.get_current()
+
+        sibling_entry: Optional[_AttachedContextEntry] = None
+        matched_span_entry = False
+        for entry in reversed(stack):
+            if _context_belongs_to_entry(current_context, entry):
+                matched_span_entry = True
+                if entry.root_run_id != root_run_id:
+                    sibling_entry = entry
+                break
+        if not matched_span_entry and stack and stack[-1].root_run_id != root_run_id:
+            sibling_entry = stack[-1]
+
+        if sibling_entry is not None:
+            target_context = (
+                root_context
+                if root_context is not None
+                else (
+                    root_run_state.base_context
+                    if root_run_state is not None
+                    and root_run_state.base_context is not None
+                    else self._get_sibling_base_context(stack)
+                )
+            )
+            resolved_context = (
+                target_context
+                if current_context is sibling_entry.attached_context
+                else _replace_propagated_attributes_context(
+                    current_context,
+                    source_context=sibling_entry.attached_context,
+                    target_context=target_context,
+                )
+            )
+            if resolved_context is current_context:
+                yield current_context
+                return
+
+            token = context.attach(resolved_context)
+            try:
+                yield resolved_context
+            finally:
+                _detach_context_token_safely(token)
             return
 
-        current_context = context.get_current()
+        if root_context is None:
+            yield current_context
+            return
+
         merged_context = current_context
 
         for key in propagated_keys:
@@ -1448,28 +2093,15 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
                 )
 
         if merged_context is current_context:
-            yield
+            yield current_context
             return
 
         token = context.attach(merged_context)
 
         try:
-            yield
+            yield merged_context
         finally:
             _detach_context_token_safely(token)
-
-    def _exit_propagation_context(self, run_id: UUID) -> None:
-        root_run_state = self._get_root_run_state(run_id)
-
-        if root_run_state is None:
-            return
-
-        manager = root_run_state.propagation_context_manager
-        if manager is None:
-            return
-
-        root_run_state.propagation_context_manager = None
-        manager.__exit__(None, None, None)
 
     def __join_tags_and_metadata(
         self,
