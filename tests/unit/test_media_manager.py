@@ -282,6 +282,59 @@ def test_find_and_process_media_gemini_inline_data_non_string_data_passes_throug
     assert queue.empty()
 
 
+def test_find_and_process_media_gemini_inline_data_processes_sibling_keys():
+    queue = Queue()
+    manager = MediaManager(
+        api_client=SimpleNamespace(media=Mock()),
+        httpx_client=Mock(),
+        media_upload_queue=queue,
+    )
+
+    sibling_data_uri = "data:image/png;base64,iVBORw0KGgo="
+    data = {
+        "inline_data": {
+            "mime_type": "image/jpeg",
+            "data": "/9j/4AAQSkZJRg==",
+        },
+        "thumbnail": sibling_data_uri,
+        "text": "caption",
+    }
+    result = manager._find_and_process_media(
+        data=data, trace_id="trace-id", observation_id=None, field="input"
+    )
+
+    assert isinstance(result["inline_data"]["data"], LangfuseMedia)
+    assert isinstance(result["thumbnail"], LangfuseMedia)
+    assert result["text"] == "caption"
+    # Caller's dict is not mutated in place.
+    assert isinstance(data["inline_data"]["data"], str)
+    assert data["thumbnail"] == sibling_data_uri
+
+
+def test_find_and_process_media_gemini_media_ref_still_processes_sibling_keys():
+    queue = Queue()
+    manager = MediaManager(
+        api_client=SimpleNamespace(media=Mock()),
+        httpx_client=Mock(),
+        media_upload_queue=queue,
+    )
+
+    media_ref = "@@@langfuseMedia:type=image/jpeg|id=abc|source=bytes@@@"
+    data = {
+        "inline_data": {
+            "mime_type": "image/jpeg",
+            "data": media_ref,
+        },
+        "thumbnail": "data:image/png;base64,iVBORw0KGgo=",
+    }
+    result = manager._find_and_process_media(
+        data=data, trace_id="trace-id", observation_id=None, field="input"
+    )
+
+    assert result["inline_data"]["data"] == media_ref
+    assert isinstance(result["thumbnail"], LangfuseMedia)
+
+
 @pytest.mark.parametrize("status_code", [429, 503])
 def test_media_api_calls_do_not_multiply_client_retries(monkeypatch, status_code):
     monkeypatch.setattr(time, "sleep", lambda _seconds: None)
