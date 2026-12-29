@@ -448,7 +448,6 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
                     ),
                     status_message=status_message,
                     input=kwargs.get("inputs"),
-                    cost_details={"total": 0},
                 ).end()
 
                 if parent_run_id is None and level == "DEFAULT":
@@ -846,7 +845,6 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
                     ),
                     status_message=status_message,
                     input=kwargs.get("inputs"),
-                    cost_details={"total": 0},
                 )
 
                 if parent_run_id is None:
@@ -1150,7 +1148,6 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
                         level,
                     ),
                     input=kwargs.get("inputs"),
-                    cost_details={"total": 0},
                 ).end()
 
                 if parent_run_id is None and level == "DEFAULT":

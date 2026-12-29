@@ -340,7 +340,7 @@ def test_reserved_keys_already_written_cost_no_extra_slot(small_limit_client, ge
 
 
 def test_reserved_keys_depend_on_observation_type(langfuse_memory_client, get_span):
-    assert len(_RESERVED_SPAN_ATTRIBUTE_KEYS) == 8
+    assert len(_RESERVED_SPAN_ATTRIBUTE_KEYS) == 10
     assert len(_RESERVED_OBSERVATION_ATTRIBUTE_KEYS) == 15
     for observation_type in ("generation", "embedding", None):
         assert (
@@ -375,9 +375,10 @@ def test_reserved_keys_depend_on_observation_type(langfuse_memory_client, get_sp
     generation = get_span("typed-generation")
     span_count = len(_metadata_keys(span))
     generation_count = len(_metadata_keys(generation))
-    # The span reserves 6 open slots (level, status message, version, output,
-    # skills, plus environment when unset) instead of 13 for the generation.
-    assert span_count - generation_count == 7
+    # The span reserves 8 open slots (level, status message, version, output,
+    # skills, usage, cost, plus environment when unset) instead of 13 for the
+    # generation.
+    assert span_count - generation_count == 5
     assert span.dropped_attributes == 0
     assert generation.dropped_attributes == 0
     assert len(span.attributes) + len(_missing_reserved_keys(span)) == 128

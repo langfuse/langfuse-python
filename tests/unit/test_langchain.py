@@ -1309,3 +1309,46 @@ def test_bind_tools_tool_definitions_stay_in_openai_format(
     assert tool_definition["type"] == "function"
     assert tool_definition["function"]["name"] == "example_tool"
     assert "query" in tool_definition["function"]["parameters"]["properties"]
+
+
+SPAN_LIKE_ERROR_RUNS = [
+    pytest.param("on_tool_start", "x", "on_tool_error", id="tool"),
+    pytest.param("on_chain_start", {"q": "x"}, "on_chain_error", id="chain"),
+    pytest.param("on_retriever_start", "x", "on_retriever_error", id="retriever"),
+]
+
+
+@pytest.mark.parametrize(("start", "run_input", "fail"), SPAN_LIKE_ERROR_RUNS)
+def test_span_like_error_keeps_cost_recorded_during_the_run(
+    langfuse_memory_client, get_span, json_attr, start, run_input, fail
+):
+    handler = CallbackHandler()
+    run_id = uuid4()
+
+    getattr(handler, start)({"name": "paid_run"}, run_input, run_id=run_id)
+    langfuse_memory_client.update_current_span(cost_details={"total": 0.42})
+    getattr(handler, fail)(ValueError("boom"), run_id=run_id)
+
+    langfuse_memory_client.flush()
+    span = get_span("paid_run")
+
+    assert span.attributes[LangfuseOtelSpanAttributes.OBSERVATION_LEVEL] == "ERROR"
+    assert json_attr(span, LangfuseOtelSpanAttributes.OBSERVATION_COST_DETAILS) == {
+        "total": 0.42
+    }
+
+
+@pytest.mark.parametrize(("start", "run_input", "fail"), SPAN_LIKE_ERROR_RUNS)
+def test_span_like_error_without_recorded_cost_sets_no_cost(
+    langfuse_memory_client, get_span, start, run_input, fail
+):
+    handler = CallbackHandler()
+    run_id = uuid4()
+
+    getattr(handler, start)({"name": "paid_run"}, run_input, run_id=run_id)
+    getattr(handler, fail)(ValueError("boom"), run_id=run_id)
+
+    langfuse_memory_client.flush()
+    span = get_span("paid_run")
+
+    assert LangfuseOtelSpanAttributes.OBSERVATION_COST_DETAILS not in span.attributes
