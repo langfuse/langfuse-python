@@ -12,6 +12,7 @@ from langfuse._client.environment_variables import (
     LANGFUSE_FLUSH_AT,
     LANGFUSE_FLUSH_INTERVAL,
 )
+from langfuse._utils.environment import get_positive_float_env, get_positive_int_env
 from langfuse._utils.parse_error import handle_fern_exception
 from langfuse._utils.serializer import EventSerializer
 from langfuse.api import LangfuseAPI
@@ -77,13 +78,11 @@ class ScoreConsumer(threading.Thread):
         self._identifier = identifier
         self._api_client = api_client
 
-        env_flush_at = os.environ.get(LANGFUSE_FLUSH_AT)
-        if flush_at is None and env_flush_at is not None:
-            flush_at = int(env_flush_at)
+        if flush_at is None:
+            flush_at = get_positive_int_env(LANGFUSE_FLUSH_AT)
 
-        env_flush_interval = os.environ.get(LANGFUSE_FLUSH_INTERVAL)
-        if flush_interval is None and env_flush_interval is not None:
-            flush_interval = float(env_flush_interval)
+        if flush_interval is None:
+            flush_interval = get_positive_float_env(LANGFUSE_FLUSH_INTERVAL)
 
         self._flush_at = flush_at or 15
         self._flush_interval = flush_interval or 1
