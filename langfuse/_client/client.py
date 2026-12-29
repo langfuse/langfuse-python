@@ -4172,7 +4172,7 @@ class Langfuse:
         prompt: Union[
             str, List[Union[ChatMessageDict, ChatMessageWithPlaceholdersDict]]
         ],
-        labels: List[str] = [],
+        labels: Optional[List[str]] = None,
         tags: Optional[List[str]] = None,
         type: Optional[Literal["chat", "text"]] = "text",
         config: Optional[Any] = None,
@@ -4183,7 +4183,7 @@ class Langfuse:
         Keyword Args:
             name : The name of the prompt to be created.
             prompt : The content of the prompt to be created.
-            labels: The labels of the prompt. Defaults to None. To create a default-served prompt, add the 'production' label.
+            labels: The labels of the prompt. Defaults to no labels. To create a default-served prompt, add the 'production' label.
             tags: The tags of the prompt. Defaults to None. Will be applied to all versions of the prompt.
             config: Additional structured data to be saved with the prompt. Defaults to None.
             type: The type of the prompt to be created. "chat" vs. "text". Defaults to "text".
@@ -4193,6 +4193,8 @@ class Langfuse:
             TextPromptClient: The prompt if type argument is 'text'.
             ChatPromptClient: The prompt if type argument is 'chat'.
         """
+        labels = labels if labels is not None else []
+
         try:
             langfuse_logger.debug("Creating prompt name=%r, labels=%r", name, labels)
 
@@ -4247,14 +4249,14 @@ class Langfuse:
         *,
         name: str,
         version: int,
-        new_labels: List[str] = [],
+        new_labels: Optional[List[str]] = None,
     ) -> Any:
         """Update an existing prompt version in Langfuse. The Langfuse SDK prompt cache is invalidated for all prompts witht he specified name.
 
         Args:
             name (str): The name of the prompt to update.
             version (int): The version number of the prompt to update.
-            new_labels (List[str], optional): New labels to assign to the prompt version. Labels are unique across versions. The "latest" label is reserved and managed by Langfuse. Defaults to [].
+            new_labels (List[str], optional): New labels to assign to the prompt version. Labels are unique across versions. The "latest" label is reserved and managed by Langfuse. Defaults to no labels.
 
         Returns:
             Prompt: The updated prompt from the Langfuse API.
@@ -4263,7 +4265,7 @@ class Langfuse:
         updated_prompt = self.api.prompt_version.update(
             name=self._url_encode(name),
             version=version,
-            new_labels=new_labels,
+            new_labels=new_labels if new_labels is not None else [],
         )
 
         if self._resources is not None:
