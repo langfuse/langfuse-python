@@ -374,8 +374,8 @@ class ChatPromptClient(BasePromptClient):
                         placeholder_not_a_list = f"Placeholder '{placeholder_name}' must contain a list of chat messages, got {type(placeholder_value)}"
                         langfuse_logger.warning(placeholder_not_a_list)
                 else:
-                    # Keep unresolved placeholder in the compiled messages
-                    compiled_messages.append(chat_message)
+                    # Keep edits to compiled placeholders local to this call.
+                    compiled_messages.append(chat_message.copy())
                     unresolved_placeholders.append(chat_message["name"])  # type: ignore
 
         if unresolved_placeholders:

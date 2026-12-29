@@ -129,6 +129,27 @@ def test_compile_with_placeholders(
             assert result[i]["content"] == expected_content
 
 
+def test_renaming_compiled_placeholder_leaves_template_unchanged():
+    prompt = ChatPromptClient(
+        Prompt_Chat(
+            type="chat",
+            name="agent",
+            version=1,
+            config={},
+            tags=[],
+            labels=[],
+            prompt=[{"type": "placeholder", "name": "history"}],
+        )
+    )
+
+    first = prompt.compile()
+    assert first == [{"type": "placeholder", "name": "history"}]
+    first[0]["name"] = "history_a"
+
+    history = [{"role": "user", "content": "Message B"}]
+    assert prompt.compile(history=history) == history
+
+
 @pytest.fixture
 def langfuse():
     from langfuse._client.resource_manager import LangfuseResourceManager
