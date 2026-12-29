@@ -501,6 +501,42 @@ def test_streaming_chat_completion_preserves_tool_calls_after_content():
     assert metadata == {"finish_reason": "tool_calls"}
 
 
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        (None, '{"city": "Berlin"}'),
+        ('{"city": "Berlin"}', None),
+        ('{"city": ', '"Berlin"}'),
+    ],
+)
+def test_streaming_chat_completion_preserves_legacy_function_call(arguments):
+    chunks = _make_chat_stream_chunks()
+    for chunk, fragment in zip(chunks, arguments, strict=True):
+        delta = chunk.choices[0].delta
+        delta.content = None
+        delta.function_call = SimpleNamespace(
+            name="get_weather" if delta.role else None, arguments=fragment
+        )
+    chunks[-1].choices[0].finish_reason = "function_call"
+
+    model, completion, usage, metadata, _service_tier = (
+        lf_openai_module._extract_streamed_openai_response(
+            SimpleNamespace(type="chat"), chunks
+        )
+    )
+
+    assert model == "gpt-4o-mini"
+    assert completion == {
+        "role": "assistant",
+        "function_call": {
+            "name": "get_weather",
+            "arguments": '{"city": "Berlin"}',
+        },
+    }
+    assert usage.prompt_tokens == 3
+    assert metadata == {"finish_reason": "function_call"}
+
+
 def test_response_api_output_serializes_openai_parsed_response_objects():
     class ParsedOutput(BaseModel):
         name: str
