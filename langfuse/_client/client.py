@@ -3369,7 +3369,8 @@ class Langfuse:
                 2020-01-01, and a selective filter can take many slow requests to get
                 there. Add a `startTime` lower bound when you can. Default: None.
             fetch_batch_size: Number of items to fetch per API call and hold in memory.
-                Larger values may be faster but use more memory. Maximum 1000. Default: 50.
+                Larger values may be faster but use more memory. Minimum 1.
+                Maximum 1000. Default: 50.
             fields: Comma-separated list of observation field groups to fetch. Available
                 groups: 'core' (always included), 'basic', 'time', 'io', 'metadata',
                 'model', 'usage', 'prompt', 'metrics', 'trace_context'. Fields of groups
@@ -3380,7 +3381,7 @@ class Langfuse:
                 items matching the filter. Useful for testing or limiting evaluation runs.
                 Default: None (process all).
             max_concurrency: Maximum number of items to evaluate concurrently. Controls
-                parallelism and resource usage. Default: 5.
+                parallelism and resource usage. Minimum 1. Default: 5.
             composite_evaluator: Optional function that creates a composite score from
                 item-level evaluations. Receives the mapped inputs and the item's
                 evaluations, returns Evaluation(s). Useful for weighted averages or
@@ -3417,8 +3418,9 @@ class Langfuse:
                 - item_evaluations: Evaluations per observation ID
 
         Raises:
-            ValueError: If a non-array filter is provided, or the resume token was
-                created for a different filter.
+            ValueError: If `fetch_batch_size` or `max_concurrency` is less than 1,
+                the filter is not a JSON array, or the resume token was created
+                for a different filter.
 
         Examples:
             Evaluate production observations:

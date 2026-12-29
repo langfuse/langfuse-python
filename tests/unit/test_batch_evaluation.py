@@ -190,15 +190,31 @@ def test_client_and_runner_share_default_fields():
     [
         ({"filter": "not json"}, "JSON array"),
         ({"filter": '{"tags": ["a"]}'}, "JSON array"),
+        ({"fetch_batch_size": 0}, "fetch_batch_size"),
+        ({"fetch_batch_size": -1}, "fetch_batch_size"),
+        ({"max_concurrency": 0}, "max_concurrency"),
+        ({"max_concurrency": -1}, "max_concurrency"),
     ],
 )
 async def test_invalid_arguments_raise_before_fetching(kwargs, message):
     runner, api, _ = make_runner([make_observation(1)])
+    # Stop on the first request if validation regresses, before the run can stall.
+    api.fail_on_call = 1
 
     with pytest.raises(ValueError, match=message):
         await run(runner, **kwargs)
 
     assert api.calls == []
+
+
+@pytest.mark.asyncio
+async def test_evaluates_one_item_at_a_time():
+    runner, api, _ = make_runner([make_observation(1), make_observation(2)])
+
+    result = await run(runner, fetch_batch_size=1, max_concurrency=1)
+
+    assert [call["cursor"] for call in api.calls] == [None, "1"]
+    assert result.total_scores_created == 2
 
 
 @pytest.mark.asyncio

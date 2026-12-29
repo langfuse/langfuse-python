@@ -848,10 +848,10 @@ class BatchEvaluationRunner:
             mapper: Function to transform `ObservationV2` items to evaluator inputs.
             evaluators: List of evaluation functions to run on each item.
             filter: JSON filter string (v2 observations filter schema).
-            fetch_batch_size: Number of items to fetch per API call (max 1000).
+            fetch_batch_size: Number of items to fetch per API call (1 to 1000).
             fields: Comma-separated v2 observation field groups to fetch.
             max_items: Maximum number of items to process (None = all).
-            max_concurrency: Maximum number of concurrent evaluations.
+            max_concurrency: Maximum number of concurrent evaluations (at least 1).
             composite_evaluator: Optional function to create composite scores.
             metadata: Metadata to add to all created scores.
             _add_observation_scores_to_trace: Private option to duplicate
@@ -866,9 +866,15 @@ class BatchEvaluationRunner:
             BatchEvaluationResult with comprehensive statistics.
 
         Raises:
-            ValueError: If the filter is not a JSON array, or the resume token was
-                created for a different filter.
+            ValueError: If `fetch_batch_size` or `max_concurrency` is less than 1,
+                the filter is not a JSON array, or the resume token was created
+                for a different filter.
         """
+        if fetch_batch_size < 1:
+            raise ValueError("fetch_batch_size must be at least 1")
+        if max_concurrency < 1:
+            raise ValueError("max_concurrency must be at least 1")
+
         start_time = time.time()
 
         # The token's cursor only continues the query that produced it.
