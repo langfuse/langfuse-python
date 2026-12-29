@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import re
+import sys
 import urllib.parse
 import uuid
 from datetime import datetime, timezone
@@ -886,7 +887,8 @@ class Langfuse:
                         prompt=prompt,
                     )
 
-        otel_span = self._otel_tracer.start_span(name=name)
+        with self._use_langchain_run_context():
+            otel_span = self._otel_tracer.start_span(name=name)
 
         return self._create_observation_from_otel_span(
             otel_span=otel_span,
@@ -1440,6 +1442,7 @@ class Langfuse:
 
         with otel_trace_api.use_span(parent_span):
             with self._start_as_current_otel_span_with_processed_media(
+                use_langchain_run_span=False,
                 name=name,
                 as_type=as_type,
                 end_on_exit=end_on_exit,
@@ -1468,6 +1471,7 @@ class Langfuse:
     def _start_as_current_otel_span_with_processed_media(
         self,
         *,
+        use_langchain_run_span: bool = True,
         name: str,
         as_type: Optional[ObservationTypeLiteralNoEvent] = None,
         end_on_exit: Optional[bool] = None,
@@ -1484,10 +1488,14 @@ class Langfuse:
         cost_details: Optional[Dict[str, float]] = None,
         prompt: Optional[PromptClient] = None,
     ) -> Any:
-        with self._otel_tracer.start_as_current_span(
-            name=name,
-            end_on_exit=end_on_exit if end_on_exit is not None else True,
-        ) as otel_span:
+        # An explicit parent from the caller wins over the LangChain run span.
+        with (
+            self._use_langchain_run_context(include_run_span=use_langchain_run_span),
+            self._otel_tracer.start_as_current_span(
+                name=name,
+                end_on_exit=end_on_exit if end_on_exit is not None else True,
+            ) as otel_span,
+        ):
             baggage_token = None
 
             if otel_span.is_recording():
@@ -1537,8 +1545,37 @@ class Langfuse:
                 if baggage_token is not None:
                     _detach_context_token_safely(baggage_token)
 
+    @_agnosticcontextmanager
+    def _use_langchain_run_context(
+        self, *, include_run_span: bool = True
+    ) -> Iterator[None]:
+        # Async LangChain runs never make their span current in the run body, so
+        # ask the Langfuse CallbackHandler, if it was ever imported, for it.
+        callback_handler_module = sys.modules.get("langfuse.langchain.CallbackHandler")
+        run_context = None
+
+        try:
+            if callback_handler_module is not None:
+                run_context = callback_handler_module._get_langchain_run_context(
+                    self, include_run_span=include_run_span
+                )
+        except Exception as e:
+            langfuse_logger.debug("Could not resolve LangChain run context: %s", e)
+
+        if run_context is None:
+            yield
+            return
+
+        token = otel_context_api.attach(run_context)
+
+        try:
+            yield
+        finally:
+            _detach_context_token_safely(token)
+
     def _get_current_otel_span(self) -> Optional[otel_trace_api.Span]:
-        current_span = otel_trace_api.get_current_span()
+        with self._use_langchain_run_context():
+            current_span = otel_trace_api.get_current_span()
 
         if current_span is otel_trace_api.INVALID_SPAN:
             langfuse_logger.warning(
@@ -1810,10 +1847,11 @@ class Langfuse:
                         ).end(end_time=timestamp),
                     )
 
-        otel_span = self._otel_tracer.start_span(
-            name=name,
-            start_time=timestamp,
-        )
+        with self._use_langchain_run_context():
+            otel_span = self._otel_tracer.start_span(
+                name=name,
+                start_time=timestamp,
+            )
 
         return cast(
             LangfuseEvent,
