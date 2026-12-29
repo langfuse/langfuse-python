@@ -593,6 +593,36 @@ def test_skip_redundant_refresh_when_cache_already_updated(
     add_task_mock.assert_not_called()
 
 
+def test_invalidate_evicts_only_prompts_with_matching_name() -> None:
+    prompt_cache = PromptCache(max_prompt_refresh_workers=0)
+
+    def cache_prompt(name: str) -> str:
+        key = PromptCache.generate_cache_key(name, version=None, label=None)
+        prompt = Prompt_Text(
+            name=name,
+            version=1,
+            prompt="Make me laugh",
+            labels=[],
+            type="text",
+            config={},
+            tags=[],
+        )
+        prompt_cache.set(key, TextPromptClient(prompt), None)
+        return key
+
+    foo_key = cache_prompt("foo")
+    foobar_key = cache_prompt("foobar")
+    foo_dash_key = cache_prompt("foo-bar")
+
+    prompt_cache.invalidate("foo")
+
+    assert prompt_cache.get(foo_key) is None
+    assert prompt_cache.get(foobar_key) is not None
+    assert prompt_cache.get(foo_dash_key) is not None
+
+    prompt_cache._task_manager.shutdown()
+
+
 @patch.object(PromptCacheItem, "get_epoch_seconds")
 def test_get_fresh_prompt_when_expired_cache_default_ttl(mock_time, langfuse: Langfuse):
     mock_time.return_value = 0
