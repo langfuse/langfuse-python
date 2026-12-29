@@ -339,3 +339,63 @@ def test_media_api_calls_share_one_retry_budget_across_failure_kinds(monkeypatch
         manager._process_upload_media_job(data=_upload_job())
 
     assert len(requests) == 3
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ValueError("invalid payload"),
+        httpx.InvalidURL("bad upload url"),
+    ],
+)
+def test_media_upload_does_not_retry_non_retryable_local_error(monkeypatch, error):
+    monkeypatch.setattr(time, "sleep", lambda _seconds: None)
+    media_api = Mock()
+    media_api.get_upload_url.return_value = SimpleNamespace(
+        upload_url="https://example.com/upload",
+        media_id="media-id",
+    )
+    httpx_client = Mock()
+    httpx_client.put.side_effect = error
+
+    manager = MediaManager(
+        api_client=SimpleNamespace(media=media_api),
+        httpx_client=httpx_client,
+        media_upload_queue=Queue(),
+        max_retries=3,
+    )
+
+    with pytest.raises(type(error)):
+        manager._process_upload_media_job(data=_upload_job())
+
+    assert httpx_client.put.call_count == 1
+    media_api.patch.assert_not_called()
+
+
+def test_media_upload_retries_on_transport_error(monkeypatch):
+    monkeypatch.setattr(time, "sleep", lambda _seconds: None)
+    media_api = Mock()
+    media_api.get_upload_url.return_value = SimpleNamespace(
+        upload_url="https://example.com/upload",
+        media_id="media-id",
+    )
+    media_api.patch.return_value = None
+
+    httpx_client = Mock()
+    httpx_client.put.side_effect = [
+        httpx.ConnectError("connection reset"),
+        _upload_response(200, "ok"),
+    ]
+
+    manager = MediaManager(
+        api_client=SimpleNamespace(media=media_api),
+        httpx_client=httpx_client,
+        media_upload_queue=Queue(),
+        max_retries=3,
+    )
+
+    manager._process_upload_media_job(data=_upload_job())
+
+    assert httpx_client.put.call_count == 2
+    media_api.patch.assert_called_once()
+    assert media_api.patch.call_args.kwargs["upload_http_status"] == 200
