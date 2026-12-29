@@ -523,3 +523,20 @@ async def test_observe_treats_legacy_marked_coroutine_function_as_async(
 
     span = _finished_spans_by_name(memory_exporter, "marked")[0]
     assert span.attributes[LangfuseOtelSpanAttributes.OBSERVATION_OUTPUT] == "done"
+
+
+def test_returning_media_block_with_raw_bytes_does_not_raise(
+    langfuse_memory_client: Any, memory_exporter: Any
+) -> None:
+    block = {"type": "media", "mime_type": "image/png", "data": b"\x89PNG"}
+
+    @observe()
+    def load_image() -> dict[str, Any]:
+        return block
+
+    assert load_image() is block
+
+    langfuse_memory_client.flush()
+    [span] = _finished_spans_by_name(memory_exporter, "load_image")
+    output = json.loads(span.attributes[LangfuseOtelSpanAttributes.OBSERVATION_OUTPUT])
+    assert output["data"].startswith("@@@langfuseMedia:type=image/png|")
