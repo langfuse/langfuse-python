@@ -110,7 +110,10 @@ class EventSerializer(JSONEncoder):
                 if self._depth >= self._MAX_DEPTH:
                     return f"<{obj_type.__name__}>"
                 if obj_type is dict:
-                    return {self.default(k): self.default(v) for k, v in obj.items()}
+                    return {
+                        self._serialize_dict_key(k): self.default(v)
+                        for k, v in obj.items()
+                    }
                 return [self.default(item) for item in obj]
 
             if isinstance(obj, (SecretStr, SecretBytes)):
@@ -214,7 +217,10 @@ class EventSerializer(JSONEncoder):
                 return [self.default(item) for item in obj]
 
             if isinstance(obj, dict):
-                return {self.default(k): self.default(v) for k, v in obj.items()}
+                return {
+                    self._serialize_dict_key(k): self.default(v)
+                    for k, v in obj.items()
+                }
 
             if isinstance(obj, list):
                 return [self.default(item) for item in obj]
@@ -267,6 +273,12 @@ class EventSerializer(JSONEncoder):
             return super().encode(self.default(obj))
         except Exception:
             return f'"<not serializable object of type: {type(obj).__name__}>"'  # escaping the string to avoid JSON parsing errors
+
+    def _serialize_dict_key(self, key: Any) -> Any:
+        serialized = self.default(key)
+        if isinstance(serialized, (str, int, float, bool)) or serialized is None:
+            return serialized
+        return str(serialized)
 
     @staticmethod
     def is_js_safe_integer(value: int) -> bool:

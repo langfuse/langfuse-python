@@ -687,3 +687,9 @@ def test_observe_does_not_leak_langfuse_secret_in_captured_input(
         "args": ["<Langfuse>"],
         "kwargs": {"item": {"prompt": "hello", "langfuse": "<Langfuse>"}},
     }
+
+
+def test_dict_with_tuple_key_serializes_cleanly():
+    serializer = EventSerializer()
+    encoded = json.loads(serializer.encode({(1, 2): "val", "ok": 42}))
+    assert encoded == {"[1, 2]": "val", "ok": 42}
