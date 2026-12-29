@@ -219,11 +219,17 @@ class BasePromptClient(ABC):
                 # Leave an existing “… }}” untouched, unless it closes two
                 # nested plain-JSON objects: then each brace is JSON and
                 # must be doubled on its own, or LangChain renders one
-                # closing brace short.
+                # closing brace short. A pair with only one JSON object
+                # open (e.g. inside a JSON string) is an escaped brace,
+                # not a structural close.
                 if (
                     i + 1 < n
                     and text[i + 1] == "}"
-                    and not (stack and stack[-1] == "json")
+                    and not (
+                        len(stack) >= 2
+                        and stack[-1] == "json"
+                        and stack[-2] == "json"
+                    )
                 ):
                     out.append("}}")
                     if stack and stack[-1] == "doubled":
