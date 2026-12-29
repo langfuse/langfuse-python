@@ -894,6 +894,82 @@ class TestExperimentResultAliases:
         assert result.experiment_url == "http://legacy"
 
 
+def _format_result(item_evaluations: list) -> str:
+    item_results = [
+        ExperimentItemResult(
+            item={"input": f"q{index}"},
+            output=f"a{index}",
+            evaluations=evaluations,
+            trace_id=None,
+        )
+        for index, evaluations in enumerate(item_evaluations)
+    ]
+    return ExperimentResult(
+        name="exp",
+        run_name="r",
+        description=None,
+        item_results=item_results,
+        run_evaluations=[],
+        experiment_id="e",
+    ).format()
+
+
+def _section_lines(formatted: str, header: str) -> list:
+    section = formatted.split(f"\n{header}\n", 1)[1].split("\n\n", 1)[0]
+    return section.splitlines()
+
+
+class TestExperimentResultFormat:
+    def test_metrics_are_listed_in_first_seen_order(self):
+        # Eight names: a set would print them in hash order, which changes
+        # between processes and almost never matches insertion order.
+        names = ["zeta", "alpha", "mu", "beta", "omega", "kappa", "delta", "pi"]
+        formatted = _format_result(
+            [[Evaluation(name=name, value=1.0) for name in names]]
+        )
+
+        assert _section_lines(formatted, "Evaluations:") == [
+            f"  • {name}" for name in names
+        ]
+        assert _section_lines(formatted, "Average Scores:") == [
+            f"  • {name}: 1.000" for name in names
+        ]
+
+    def test_average_shows_how_many_items_it_covers(self):
+        # The judge failed on two of three items, so only one item has its score.
+        formatted = _format_result(
+            [
+                [
+                    Evaluation(name="exact_match", value=0.0),
+                    Evaluation(name="llm_judge", value=1.0),
+                ],
+                [Evaluation(name="exact_match", value=0.0)],
+                [Evaluation(name="exact_match", value=1.0)],
+            ]
+        )
+
+        assert _section_lines(formatted, "Average Scores:") == [
+            "  • exact_match: 0.333",
+            "  • llm_judge: 1.000 (1 of 3 items)",
+        ]
+
+    def test_item_count_counts_items_not_values(self):
+        # One evaluator may return several values under the same name.
+        formatted = _format_result(
+            [
+                [
+                    Evaluation(name="claim_supported", value=1.0),
+                    Evaluation(name="claim_supported", value=0.0),
+                ],
+                [],
+            ]
+        )
+
+        assert _section_lines(formatted, "Average Scores:") == [
+            "  • claim_supported: 0.500 (1 of 2 items)",
+        ]
+
+
 class TestExperimentRunScoreGating:
     def test_run_scores_kept_when_the_task_fails_after_experiment_attributes(
         self, langfuse_memory_client, monkeypatch

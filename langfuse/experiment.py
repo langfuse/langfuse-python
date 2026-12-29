@@ -459,8 +459,9 @@ class ExperimentResult:
             A formatted multi-line string containing:
             - Experiment name and description (if provided)
             - Total number of items successfully processed
-            - List of all evaluation metrics that were applied
-            - Average scores across all items for each numeric metric
+            - List of all evaluation metrics, in the order they first appear
+            - Average scores for each numeric metric, with the number of items
+              behind the average when some items have no score for it
             - Run-level evaluation results with comments
             - Experiment URL for viewing in Langfuse UI (if available)
             - Individual item details including inputs, outputs, and scores (if requested)
@@ -583,11 +584,13 @@ class ExperimentResult:
 
         output += f"\n{len(self.item_results)} items"
 
-        # Collect unique evaluation names across all items
-        evaluation_names = set()
+        # Collect unique evaluation names in first-seen order. A set would list
+        # them in an order that changes between processes, because string
+        # hashing is randomized.
+        evaluation_names: Dict[str, None] = {}
         for result in self.item_results:
             for evaluation in result.evaluations:
-                evaluation_names.add(evaluation.name)
+                evaluation_names.setdefault(evaluation.name, None)
 
         if evaluation_names:
             output += "\nEvaluations:"
@@ -600,16 +603,27 @@ class ExperimentResult:
             output += "\nAverage Scores:"
             for eval_name in evaluation_names:
                 scores = []
+                scored_item_count = 0
                 for result in self.item_results:
-                    for evaluation in result.evaluations:
-                        if evaluation.name == eval_name and isinstance(
-                            evaluation.value, (int, float)
-                        ):
-                            scores.append(evaluation.value)
+                    item_scores = [
+                        evaluation.value
+                        for evaluation in result.evaluations
+                        if evaluation.name == eval_name
+                        and isinstance(evaluation.value, (int, float))
+                    ]
+                    if item_scores:
+                        scored_item_count += 1
+                        scores.extend(item_scores)
 
                 if scores:
                     avg = sum(scores) / len(scores)
                     output += f"\n  • {eval_name}: {avg:.3f}"
+                    # An evaluator that failed or returned nothing for some
+                    # items leaves them out of its average, so say so.
+                    if scored_item_count < len(self.item_results):
+                        output += (
+                            f" ({scored_item_count} of {len(self.item_results)} items)"
+                        )
             output += "\n"
 
         # Display run-level evaluations
