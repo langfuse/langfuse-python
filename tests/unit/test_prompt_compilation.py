@@ -932,3 +932,30 @@ def test_tool_calls_preservation_in_message_placeholder():
     # Final user message with compiled variable
     assert compiled_messages[4]["role"] == "user"
     assert compiled_messages[4]["content"] == "Help me with weather inquiry"
+
+
+def test_non_dict_items_in_message_placeholder():
+    """Each non-dict item in a placeholder list should be stringified individually."""
+    from langfuse.api import Prompt_Chat
+
+    prompt_client = ChatPromptClient(
+        Prompt_Chat(
+            type="chat",
+            name="non_dict_placeholder_test",
+            version=1,
+            config={},
+            tags=[],
+            labels=[],
+            prompt=[
+                {"type": "chatmessage", "role": "system", "content": "hi {{x}}"},
+                {"type": "placeholder", "name": "history"},
+            ],
+        )
+    )
+
+    compiled = prompt_client.compile(x="1", history=["a", "b"])
+    assert compiled == [
+        {"role": "system", "content": "hi 1"},
+        {"role": "NOT_GIVEN", "content": "a"},
+        {"role": "NOT_GIVEN", "content": "b"},
+    ]
