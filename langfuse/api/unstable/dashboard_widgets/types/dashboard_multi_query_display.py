@@ -45,7 +45,7 @@ class DashboardMultiQueryDisplay(UniversalBaseModel):
         typing.Optional[DashboardTimeBuckets], FieldMetadata(alias="timeBuckets")
     ] = pydantic.Field(default=None)
     """
-    Use the dashboard's time interval or let the analytics query choose one.
+    Time-series bucket size. `auto` lets the analytics query choose one and `dashboard` uses the dashboard's time interval, both from the time range. `hour`, `day`, `week` and `month` fix the bucket size; a range that would need more than 366 buckets is shown with the next coarser size.
     """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(
