@@ -11,6 +11,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from opentelemetry import trace as otel_trace_api
+from opentelemetry.sdk.trace import TracerProvider
 
 from langfuse import Evaluation, RegressionError, RunnerContext
 from langfuse._client.attributes import LangfuseOtelSpanAttributes
@@ -253,6 +254,48 @@ class TestSignatureDriftGuard:
 
 
 class TestExperimentObservationTree:
+    @pytest.mark.asyncio
+    async def test_items_get_separate_traces_inside_an_active_span(
+        self, memory_exporter, find_spans
+    ):
+        client = Langfuse(
+            public_key="local",
+            secret_key="local",
+            tracer_provider=TracerProvider(),
+            span_exporter=memory_exporter,
+        )
+
+        async def task(*, item):
+            await asyncio.sleep(0)
+            return client.get_current_trace_id()
+
+        async def run_item(path):
+            return await client._process_experiment_item(
+                item={"input": path},
+                task=task,
+                evaluators=[],
+                composite_evaluator=None,
+                experiment_id="docs",
+                experiment_name="docs",
+                experiment_run_name="scheduled",
+                experiment_description=None,
+            )
+
+        with client.start_as_current_observation(name="scheduler") as parent:
+            results = await asyncio.gather(
+                run_item("README.md"), run_item("CONTRIBUTING.md")
+            )
+            assert client.get_current_trace_id() == parent.trace_id
+
+        client.flush()
+        trace_ids = {result.trace_id for result in results}
+        assert len(trace_ids) == 2
+        assert parent.trace_id not in trace_ids
+        assert all(result.output == result.trace_id for result in results)
+        roots = find_spans("experiment-item-run")
+        assert len(roots) == 2
+        assert all(span.parent is None for span in roots)
+
     def test_failed_task_preserves_experiment_attributes_on_item_run(
         self,
         langfuse_memory_client,

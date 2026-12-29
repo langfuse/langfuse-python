@@ -3014,7 +3014,11 @@ class Langfuse:
         experiment_metadata: Optional[Dict[str, Any]] = None,
         experiment_item_version: Optional[str] = None,
     ) -> ExperimentItemResult:
-        with self.start_as_current_observation(name="experiment-item-run") as span:
+        # Each item owns its trace, even when a scheduler is already tracing the run.
+        with (
+            otel_trace_api.use_span(otel_trace_api.INVALID_SPAN),
+            self.start_as_current_observation(name="experiment-item-run") as span,
+        ):
             try:
                 input_data = (
                     item.get("input")
