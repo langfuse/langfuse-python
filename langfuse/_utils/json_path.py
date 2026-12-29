@@ -61,6 +61,8 @@ def set_value_at_path(value: Any, json_path: str, replacement: Any) -> Any:
 
     target = value
     for segment in segments[:-1]:
+        if isinstance(segment, int) and isinstance(target, dict):
+            raise KeyError(json_path)
         target = target[segment]
 
     leaf = segments[-1]

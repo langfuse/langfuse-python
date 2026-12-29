@@ -95,3 +95,9 @@ def test_parse_path_segments():
     assert parse_path("$['a']['b'][2]") == ["a", "b", 2]
     assert parse_path("$[0][1][2]") == [0, 1, 2]
     assert parse_path("$['O'connor']") == ["O'connor"]
+
+
+def test_set_value_at_path_raises_key_error_with_path_on_intermediate_dict_int():
+    with pytest.raises(KeyError) as exc_info:
+        set_value_at_path({"0": {"a": _REF}}, "$[0]['a']", "__MEDIA__")
+    assert "$[0]['a']" in str(exc_info.value)
