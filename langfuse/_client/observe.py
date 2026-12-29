@@ -6,6 +6,7 @@ from functools import wraps
 from typing import (
     Any,
     AsyncGenerator,
+    Awaitable,
     Callable,
     Dict,
     Generator,
@@ -665,6 +666,47 @@ class _ContextPreservedSyncGeneratorWrapper:
             raise
 
 
+class _ContextBoundAwaitable:
+    """Await ``awaitable`` in the current task, running each of its steps in ``context``.
+
+    ``asyncio.create_task(..., context=...)`` would also preserve the context, but it
+    runs every step of the generator in a new task. Task-bound constructs held across
+    a ``yield`` then break: ``asyncio.timeout()`` cancels the wrong task and never
+    fires, and anyio cancel scopes raise "Attempted to exit cancel scope in a
+    different task than it was entered in".
+    """
+
+    __slots__ = ("_awaitable", "_context")
+
+    def __init__(self, awaitable: Awaitable[Any], context: contextvars.Context):
+        self._awaitable = awaitable
+        self._context = context
+
+    def __await__(self) -> Generator[Any, Any, Any]:
+        iterator = self._awaitable.__await__()
+        context = self._context
+        send_value: Any = None
+        error: Optional[BaseException] = None
+
+        while True:
+            try:
+                if error is None:
+                    yielded = context.run(iterator.send, send_value)
+                else:
+                    yielded = context.run(iterator.throw, error)
+            except StopIteration as stop:
+                return stop.value
+
+            send_value, error = None, None
+            try:
+                send_value = yield yielded
+            except GeneratorExit:
+                context.run(iterator.close)
+                raise
+            except BaseException as e:
+                error = e
+
+
 class _ContextPreservedAsyncGeneratorWrapper:
     """Async generator wrapper that ensures each iteration runs in preserved context."""
 
@@ -693,22 +735,9 @@ class _ContextPreservedAsyncGeneratorWrapper:
         self.capture_output = capture_output
         self.transform_fn = transform_fn
         self._span_ended = False
-        self._pending_error: Optional[BaseException] = None
 
     def __aiter__(self) -> "_ContextPreservedAsyncGeneratorWrapper":
         return self
-
-    def _generator_never_resumed(self) -> bool:
-        try:
-            state = inspect.getasyncgenstate(self.generator)
-        except (AttributeError, TypeError):
-            # getasyncgenstate is Python 3.12+; fall back to the attributes it reads.
-            frame = getattr(self.generator, "ag_frame", None)
-            return frame is not None and not getattr(
-                self.generator, "ag_running", False
-            )
-
-        return state in ("AGEN_CREATED", "AGEN_SUSPENDED")
 
     def _finalize(self) -> None:
         if self._span_ended:
@@ -749,29 +778,22 @@ class _ContextPreservedAsyncGeneratorWrapper:
             self._finalize_with_error(error)
             raise
         else:
-            if self._pending_error is not None:
-                self._finalize_with_error(self._pending_error)
-            else:
-                self._finalize()
+            self._finalize()
 
     async def _close_generator(self) -> None:
-        await asyncio.create_task(self.generator.aclose(), context=self.context)
+        await _ContextBoundAwaitable(self.generator.aclose(), self.context)
 
     async def close(self) -> None:
         await self.aclose()
 
     def __del__(self) -> None:
-        if self._pending_error is not None:
-            self._finalize_with_error(self._pending_error)
-        else:
-            self._finalize()
+        self._finalize()
 
     async def __anext__(self) -> Any:
         try:
             # Run the generator's __anext__ in the preserved context
-            item = await asyncio.create_task(
-                self.generator.__anext__(),  # type: ignore
-                context=self.context,
+            item = await _ContextBoundAwaitable(
+                self.generator.__anext__(), self.context
             )
 
             if self.capture_output:
@@ -782,13 +804,6 @@ class _ContextPreservedAsyncGeneratorWrapper:
         except StopAsyncIteration:
             self._finalize()
             raise  # Re-raise StopAsyncIteration
-        except asyncio.CancelledError as e:
-            if self._generator_never_resumed():
-                # Defer span end so aclose() can run the generator's cleanup first.
-                self._pending_error = e
-                raise
-            self._finalize_with_error(e)
-            raise
-        except Exception as e:
+        except (Exception, asyncio.CancelledError) as e:
             self._finalize_with_error(e)
             raise
