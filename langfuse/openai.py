@@ -879,8 +879,8 @@ def _extract_streamed_openai_response(resource: Any, chunks: Any) -> Any:
 
                         if tool_name is not None:
                             function_call["name"] = (
-                                function_call.get("name") or tool_name
-                            )
+                                function_call.get("name") or ""
+                            ) + tool_name
 
                         if tool_arguments is not None:
                             function_call["arguments"] = (
