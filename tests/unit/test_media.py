@@ -92,6 +92,38 @@ def test_parse_invalid_reference_string():
 
 
 @pytest.mark.parametrize(
+    "media_id", ["../../traces/abc", "abc?x=1", "abc#x", "a/b", "abc def", ""]
+)
+def test_parse_reference_string_rejects_unsafe_media_id(media_id):
+    with pytest.raises(ValueError):
+        LangfuseMedia.parse_reference_string(
+            f"@@@langfuseMedia:type=image/jpeg|id={media_id}|source=bytes@@@"
+        )
+
+
+def test_resolve_media_references_skips_unsafe_media_id():
+    reference_string = (
+        "@@@langfuseMedia:type=image/jpeg|id=../../traces/abc|source=bytes@@@"
+    )
+    media_api = Mock()
+    httpx_client = Mock()
+    mock_langfuse_client = SimpleNamespace(
+        api=SimpleNamespace(media=media_api),
+        _resources=SimpleNamespace(httpx_client=httpx_client),
+    )
+
+    resolved = LangfuseMedia.resolve_media_references(
+        obj={"image": reference_string},
+        langfuse_client=mock_langfuse_client,
+        resolve_with="base64_data_uri",
+    )
+
+    assert resolved["image"] == reference_string
+    media_api.get.assert_not_called()
+    httpx_client.get.assert_not_called()
+
+
+@pytest.mark.parametrize(
     ("url_expiry", "expected"),
     [
         (None, False),
