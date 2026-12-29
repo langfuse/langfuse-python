@@ -33,6 +33,7 @@ from langfuse._client.environment_variables import (
     LANGFUSE_FLUSH_INTERVAL,
     LANGFUSE_OTEL_COMPRESSION,
     LANGFUSE_OTEL_MAX_BATCH_SIZE_BYTES,
+    LANGFUSE_OTEL_TRACES_EXPORT_PATH,
 )
 from langfuse._client.span_processor import LangfuseSpanProcessor
 
@@ -99,6 +100,54 @@ def test_span_processor_strips_trailing_slash_from_base_url(monkeypatch):
 
     try:
         assert exporter_endpoints == ["http://localhost:3000/api/public/otel/v1/traces"]
+    finally:
+        processor.shutdown()
+
+
+@pytest.mark.parametrize(
+    ("base_url", "export_path", "expected_endpoint"),
+    [
+        (
+            "http://localhost:3000",
+            "/custom/otel/v1/traces",
+            "http://localhost:3000/custom/otel/v1/traces",
+        ),
+        (
+            "http://localhost:3000/",
+            "/custom/otel/v1/traces",
+            "http://localhost:3000/custom/otel/v1/traces",
+        ),
+        (
+            "http://localhost:3000",
+            "custom/otel/v1/traces",
+            "http://localhost:3000/custom/otel/v1/traces",
+        ),
+        (
+            "http://localhost:3000/",
+            "///custom/otel/v1/traces",
+            "http://localhost:3000/custom/otel/v1/traces",
+        ),
+    ],
+)
+def test_span_processor_strips_leading_slash_from_traces_export_path(
+    monkeypatch, base_url, export_path, expected_endpoint
+):
+    exporter_endpoints = []
+
+    class RecordingExporter(NoOpSpanExporter):
+        def __init__(self, *, endpoint, **kwargs):
+            exporter_endpoints.append(endpoint)
+
+    monkeypatch.setenv(LANGFUSE_OTEL_TRACES_EXPORT_PATH, export_path)
+    monkeypatch.setattr(span_processor_module, "OTLPSpanExporter", RecordingExporter)
+    processor = LangfuseSpanProcessor(
+        public_key="pk-test",
+        secret_key="sk-test",
+        base_url=base_url,
+    )
+
+    try:
+        assert exporter_endpoints == [expected_endpoint]
     finally:
         processor.shutdown()
 
