@@ -8,6 +8,7 @@ handling, retry logic, and resume capability.
 """
 
 import asyncio
+import inspect
 import json
 import time
 from typing import (
@@ -1258,7 +1259,7 @@ class BatchEvaluationRunner:
         """
         result = evaluator(**kwargs)
 
-        if asyncio.iscoroutine(result):
+        if inspect.isawaitable(result):
             result = await result
 
         if isinstance(result, (dict, Evaluation)):
@@ -1286,7 +1287,7 @@ class BatchEvaluationRunner:
             Exception: If mapper raises an exception.
         """
         result = mapper(item=item)
-        if asyncio.iscoroutine(result):
+        if inspect.isawaitable(result):
             return await result  # type: ignore
         return result  # type: ignore
 
@@ -1322,7 +1323,7 @@ class BatchEvaluationRunner:
             metadata=metadata,
             evaluations=evaluations,
         )
-        if asyncio.iscoroutine(result):
+        if inspect.isawaitable(result):
             result = await result
 
         if isinstance(result, (dict, Evaluation)):
