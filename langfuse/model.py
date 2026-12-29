@@ -184,7 +184,11 @@ class BasePromptClient(ABC):
             The string with JSON-related braces doubled.
         """
         out = []  # collected characters
-        stack = []  # True = “this { belongs to JSON”, False = normal “{”
+        # "json" / "normal" for a single "{", "doubled" for an existing
+        # "{{" (a placeholder or already-doubled JSON brace). Tracking the
+        # doubled form is what tells a placeholder's "}}" apart from the
+        # two closing braces of nested plain JSON, e.g. {"a": {"b": 1}}.
+        stack: List[str] = []
         i, n = 0, len(text)
 
         while i < n:
@@ -195,6 +199,7 @@ class BasePromptClient(ABC):
                 # leave existing “{{ …” untouched
                 if i + 1 < n and text[i + 1] == "{":
                     out.append("{{")
+                    stack.append("doubled")
                     i += 2
                     continue
 
@@ -205,20 +210,29 @@ class BasePromptClient(ABC):
 
                 is_json = j < n and text[j] in {"'", '"'}
                 out.append("{{" if is_json else "{")
-                stack.append(is_json)  # remember how this “{” was treated
+                stack.append("json" if is_json else "normal")
                 i += 1
                 continue
 
             # ---------- closing brace ----------
             elif ch == "}":
-                # leave existing “… }}” untouched
-                if i + 1 < n and text[i + 1] == "}":
+                # Leave an existing “… }}” untouched, unless it closes two
+                # nested plain-JSON objects: then each brace is JSON and
+                # must be doubled on its own, or LangChain renders one
+                # closing brace short.
+                if (
+                    i + 1 < n
+                    and text[i + 1] == "}"
+                    and not (stack and stack[-1] == "json")
+                ):
                     out.append("}}")
+                    if stack and stack[-1] == "doubled":
+                        stack.pop()
                     i += 2
                     continue
 
-                is_json = stack.pop() if stack else False
-                out.append("}}" if is_json else "}")
+                kind = stack.pop() if stack else "normal"
+                out.append("}}" if kind == "json" else "}")
                 i += 1
                 continue
 

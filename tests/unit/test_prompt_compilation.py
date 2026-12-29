@@ -932,3 +932,40 @@ def test_tool_calls_preservation_in_message_placeholder():
     # Final user message with compiled variable
     assert compiled_messages[4]["role"] == "user"
     assert compiled_messages[4]["content"] == "Help me with weather inquiry"
+
+
+@pytest.mark.parametrize(
+    "prompt_string,format_kwargs,expected",
+    [
+        # Nested plain JSON: the trailing "}}" closes two JSON objects,
+        # not a placeholder, so both closing braces must survive.
+        (
+            'Answer as JSON: {"a": {"b": 1}} for {{name}}',
+            {"name": "n"},
+            'Answer as JSON: {"a": {"b": 1}} for n',
+        ),
+        # A placeholder inside plain JSON still resolves, and the JSON
+        # closing brace after it survives.
+        ('{"a": {{x}}}', {"x": "1"}, '{"a": 1}'),
+        # Already-doubled JSON braces keep rendering as single braces.
+        ('{{"a": {{"b": 1}}}}', {}, '{"a": {"b": 1}}'),
+    ],
+)
+def test_langchain_prompt_nested_plain_json_braces(
+    prompt_string, format_kwargs, expected
+):
+    prompt = TextPromptClient(
+        Prompt_Text(
+            type="text",
+            name="nested_plain_json_test",
+            version=1,
+            config={},
+            tags=[],
+            labels=[],
+            prompt=prompt_string,
+        )
+    )
+
+    langchain_prompt = PromptTemplate.from_template(prompt.get_langchain_prompt())
+
+    assert langchain_prompt.format(**format_kwargs) == expected
