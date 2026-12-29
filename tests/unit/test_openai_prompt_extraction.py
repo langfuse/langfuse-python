@@ -231,10 +231,27 @@ def test_extract_chat_prompt_excludes_unset_sentinel_tool_fields(sentinel):
             "functions": sentinel,
             "function_call": sentinel,
             "tools": sentinel,
+            "tool_choice": sentinel,
+            "parallel_tool_calls": sentinel,
         }
     )
 
     assert prompt == messages
+
+
+@pytest.mark.parametrize("unset", [None, NOT_GIVEN, OMIT])
+def test_extract_chat_prompt_excludes_unset_tool_selection_with_tools(unset):
+    messages = [{"role": "user", "content": "Hello!"}]
+    tools = [{"type": "function", "function": {"name": "count_open_orders"}}]
+
+    assert _extract_chat_prompt(
+        {
+            "messages": messages,
+            "tools": tools,
+            "tool_choice": unset,
+            "parallel_tool_calls": unset,
+        }
+    ) == {"messages": messages, "tools": tools}
 
 
 @pytest.mark.parametrize("sentinel", [NOT_GIVEN, OMIT], ids=["not_given", "omit"])
