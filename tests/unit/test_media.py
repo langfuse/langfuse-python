@@ -275,3 +275,20 @@ def test_init_with_urlsafe_base64_data_uri():
     assert media._source == "base64_data_uri"
     assert media._content_type == "application/octet-stream"
     assert media._content_bytes == original_bytes
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        ("%2B%2F%2B%2F", b"\xfb\xff\xbf"),
+        ("+%2f8%3D", b"\xfb\xff"),
+    ],
+)
+def test_percent_encoded_data_uri_preserves_media_bytes(payload, expected):
+    media = LangfuseMedia(base64_data_uri=f"data:image/jpeg;base64,{payload}")
+
+    assert media._content_bytes == expected
+    assert (
+        media._media_id
+        == LangfuseMedia(content_type="image/jpeg", content_bytes=expected)._media_id
+    )

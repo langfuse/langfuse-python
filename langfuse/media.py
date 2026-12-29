@@ -7,6 +7,7 @@ import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Literal, Optional, Tuple, TypeVar, cast
+from urllib.parse import unquote
 
 import httpx
 
@@ -292,7 +293,10 @@ class LangfuseMedia:
                 raise ValueError("Content type is empty")
 
             translation_table = str.maketrans("-_", "+/")
-            decoded_data = base64.b64decode(actual_data.translate(translation_table))
+            # Decode URI escapes before base64, keeping literal + characters intact.
+            decoded_data = base64.b64decode(
+                unquote(actual_data).translate(translation_table)
+            )
 
             return decoded_data, cast(MediaContentType, content_type)
 
