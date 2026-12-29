@@ -19,8 +19,10 @@ from opentelemetry import context as otel_context
 from pydantic import BaseModel, Field
 
 from langfuse._client.attributes import LangfuseOtelSpanAttributes
+from langfuse.api import Prompt_Text
 from langfuse.langchain import CallbackHandler
 from langfuse.langchain.utils import _normalize_tool_definition
+from langfuse.model import TextPromptClient
 
 callback_handler_module = importlib.import_module("langfuse.langchain.CallbackHandler")
 
@@ -1309,3 +1311,123 @@ def test_bind_tools_tool_definitions_stay_in_openai_format(
     assert tool_definition["type"] == "function"
     assert tool_definition["function"]["name"] == "example_tool"
     assert "query" in tool_definition["function"]["parameters"]["properties"]
+
+
+def _make_text_prompt(name: str, version: int) -> TextPromptClient:
+    return TextPromptClient(
+        Prompt_Text(
+            name=name,
+            version=version,
+            prompt="Hello {{name}}",
+            config={},
+            labels=[],
+            tags=[],
+            type="text",
+        )
+    )
+
+
+def test_chat_model_direct_metadata_links_langfuse_prompt(
+    langfuse_memory_client, get_span
+):
+    prompt = _make_text_prompt("direct-prompt", 3)
+    response = ChatResult(
+        generations=[
+            ChatGeneration(message=AIMessage(content="bonjour"), text="bonjour")
+        ],
+        llm_output={"model_name": "gpt-4o-mini"},
+    )
+
+    with patch.object(ChatOpenAI, "_generate", return_value=response):
+        handler = CallbackHandler()
+
+        ChatOpenAI(api_key="test", temperature=0).invoke(
+            [HumanMessage(content="hello")],
+            config={
+                "callbacks": [handler],
+                "metadata": {"langfuse_prompt": prompt, "custom_key": "keep"},
+            },
+        )
+
+    langfuse_memory_client.flush()
+    generation_span = get_span("ChatOpenAI")
+
+    assert (
+        generation_span.attributes[LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_NAME]
+        == "direct-prompt"
+    )
+    assert (
+        generation_span.attributes[
+            LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_VERSION
+        ]
+        == 3
+    )
+    assert (
+        f"{LangfuseOtelSpanAttributes.OBSERVATION_METADATA}.langfuse_prompt"
+        not in generation_span.attributes
+    )
+    assert (
+        generation_span.attributes[
+            f"{LangfuseOtelSpanAttributes.OBSERVATION_METADATA}.custom_key"
+        ]
+        == '"keep"'
+    )
+
+
+def test_nested_chat_model_direct_metadata_prefers_direct_prompt_over_parent(
+    langfuse_memory_client, get_span
+):
+    parent_prompt = _make_text_prompt("parent-prompt", 1)
+    direct_prompt = _make_text_prompt("direct-node-prompt", 7)
+    handler = CallbackHandler()
+
+    root_run_id = uuid4()
+    prompt_chain_run_id = uuid4()
+    llm_run_id = uuid4()
+
+    handler.on_chain_start(
+        {"name": "GraphNode"},
+        {"input": "hi"},
+        run_id=root_run_id,
+    )
+    handler.on_chain_start(
+        {"name": "PromptChain"},
+        {"input": "hi"},
+        run_id=prompt_chain_run_id,
+        parent_run_id=root_run_id,
+        metadata={"langfuse_prompt": parent_prompt},
+    )
+    handler.on_chat_model_start(
+        {"name": "ChatOpenAI"},
+        [[HumanMessage(content="hello")]],
+        run_id=llm_run_id,
+        parent_run_id=root_run_id,
+        metadata={"langfuse_prompt": direct_prompt, "ls_model_name": "gpt-4o-mini"},
+        invocation_params={},
+    )
+    # Parent-registered prompt must stay intact when the LLM run supplies its own
+    assert handler._prompt_to_parent_run_map.get(root_run_id) == parent_prompt
+
+    handler.on_llm_end(
+        LLMResult(
+            generations=[[ChatGeneration(message=AIMessage(content="ok"), text="ok")]]
+        ),
+        run_id=llm_run_id,
+        parent_run_id=root_run_id,
+    )
+    handler.on_chain_end({}, run_id=prompt_chain_run_id, parent_run_id=root_run_id)
+    handler.on_chain_end({}, run_id=root_run_id)
+
+    langfuse_memory_client.flush()
+    generation_span = get_span("ChatOpenAI")
+
+    assert (
+        generation_span.attributes[LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_NAME]
+        == "direct-node-prompt"
+    )
+    assert (
+        generation_span.attributes[
+            LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_VERSION
+        ]
+        == 7
+    )
