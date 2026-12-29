@@ -18,7 +18,7 @@ from opentelemetry.sdk.trace.export import (
 )
 from opentelemetry.sdk.util import BoundedList
 from opentelemetry.sdk.util.instrumentation import InstrumentationInfo
-from opentelemetry.trace import SpanContext, TraceFlags, TraceState
+from opentelemetry.trace import SpanContext, StatusCode, TraceFlags, TraceState
 
 import langfuse._client.span_exporter as span_exporter_module
 from langfuse._client.attributes import (
@@ -33,6 +33,7 @@ from langfuse._utils.serializer import EventSerializer
 from langfuse.types import (
     MaskOtelSpansParams,
     MaskOtelSpansResult,
+    OtelSpanEventPatch,
     OtelSpanIdentifier,
     OtelSpanPatch,
 )
@@ -1263,3 +1264,99 @@ def _find_identifier_by_name(
         for identifier, span_data in params.spans.items()
         if span_data.name == name
     )
+
+
+def test_mask_otel_spans_redacts_exception_text_from_status_and_events():
+    exporter = InMemorySpanExporter()
+    media_manager, _ = _media_manager()
+
+    def redact(value):
+        return value.replace("sk-secret", "[R]") if isinstance(value, str) else value
+
+    def mask_otel_spans(*, params: MaskOtelSpansParams):
+        return MaskOtelSpansResult(
+            span_patches={
+                identifier: OtelSpanPatch(
+                    status_description=redact(span.status_description),
+                    event_patches={
+                        index: OtelSpanEventPatch(
+                            set_attributes={
+                                key: redact(value)
+                                for key, value in event.attributes.items()
+                            }
+                        )
+                        for index, event in enumerate(span.events)
+                        if event.name == "exception"
+                    },
+                )
+                for identifier, span in params.spans.items()
+            }
+        )
+
+    provider = _tracer_provider(
+        exporter=exporter,
+        media_manager=media_manager,
+        mask_otel_spans=mask_otel_spans,
+        should_export_span=lambda span: True,
+    )
+
+    with pytest.raises(ValueError):
+        with provider.get_tracer("test").start_as_current_span("failing") as span:
+            span.add_event("untouched", {"key": "value"}, timestamp=123)
+            raise ValueError("bad key sk-secret")
+
+    provider.force_flush()
+
+    exported_span = exporter.get_finished_spans()[0]
+    untouched, exception = exported_span.events
+
+    assert "sk-secret" not in exported_span.to_json()
+    assert exported_span.status.status_code is StatusCode.ERROR
+    assert exported_span.status.description == "ValueError: bad key [R]"
+    assert exception.attributes["exception.message"] == "bad key [R]"
+    assert exception.attributes["exception.type"] == "ValueError"
+    assert (untouched.name, untouched.timestamp) == ("untouched", 123)
+    assert dict(untouched.attributes) == {"key": "value"}
+
+    # Other exporters share the original span, so it must stay unmodified.
+    assert span.status.description == "ValueError: bad key sk-secret"
+    assert span.events[1].attributes["exception.message"] == "bad key sk-secret"
+
+
+@pytest.mark.parametrize(
+    "invalid_patch",
+    [
+        OtelSpanPatch(status_description=123),
+        OtelSpanPatch(event_patches=[OtelSpanEventPatch()]),
+        OtelSpanPatch(event_patches={1: OtelSpanEventPatch()}),
+        OtelSpanPatch(event_patches={-1: OtelSpanEventPatch()}),
+        OtelSpanPatch(event_patches={0: {"delete_attributes": ("secret",)}}),
+        OtelSpanPatch(event_patches={0: OtelSpanEventPatch(set_attributes=["x"])}),
+    ],
+)
+def test_mask_otel_spans_invalid_status_or_event_patch_drops_only_that_span(
+    invalid_patch,
+):
+    exporter = InMemorySpanExporter()
+    media_manager, _ = _media_manager()
+
+    def mask_otel_spans(*, params: MaskOtelSpansParams):
+        return MaskOtelSpansResult(
+            span_patches={_find_identifier_by_name(params, "drop-me"): invalid_patch}
+        )
+
+    provider = _tracer_provider(
+        exporter=exporter,
+        media_manager=media_manager,
+        mask_otel_spans=mask_otel_spans,
+        should_export_span=lambda span: True,
+    )
+    tracer = provider.get_tracer("test")
+
+    for name in ("drop-me", "keep-me"):
+        with tracer.start_as_current_span(name) as span:
+            span.add_event("event", {"secret": "raw"})
+
+    provider.force_flush()
+
+    assert [span.name for span in exporter.get_finished_spans()] == ["keep-me"]

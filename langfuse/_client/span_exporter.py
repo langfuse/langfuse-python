@@ -2,13 +2,13 @@ import json
 from collections.abc import Mapping as MappingCollection
 from collections.abc import Sequence as SequenceCollection
 from types import MappingProxyType
-from typing import Any, Dict, Optional, Sequence, cast
+from typing import Any, Dict, Optional, Sequence, Union, cast
 
 from opentelemetry.attributes import BoundedAttributes
-from opentelemetry.sdk.trace import ReadableSpan
+from opentelemetry.sdk.trace import Event, ReadableSpan
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
 from opentelemetry.sdk.util import BoundedList
-from opentelemetry.trace import format_span_id, format_trace_id
+from opentelemetry.trace import Status, StatusCode, format_span_id, format_trace_id
 
 from langfuse._client.attributes import LangfuseOtelSpanAttributes
 from langfuse._task_manager.media_manager import MediaManager
@@ -21,6 +21,8 @@ from langfuse.types import (
     MaskOtelSpansParams,
     MaskOtelSpansResult,
     OtelSpanData,
+    OtelSpanEventData,
+    OtelSpanEventPatch,
     OtelSpanIdentifier,
     OtelSpanPatch,
 )
@@ -401,14 +403,14 @@ class LangfuseTransformingSpanExporter(SpanExporter):
                 masked_span_attributes.append((span, attributes))
                 continue
 
-            patched_attributes = self._apply_otel_span_patch(
+            patched_span = self._apply_otel_span_patch(
                 span=span,
                 attributes=attributes,
                 patch=patch,
             )
 
-            if patched_attributes is not None:
-                masked_span_attributes.append((span, patched_attributes))
+            if patched_span is not None:
+                masked_span_attributes.append(patched_span)
 
         return masked_span_attributes
 
@@ -418,7 +420,7 @@ class LangfuseTransformingSpanExporter(SpanExporter):
         span: ReadableSpan,
         attributes: Dict[str, AttributeValue],
         patch: Any,
-    ) -> Optional[Dict[str, AttributeValue]]:
+    ) -> Optional[tuple[ReadableSpan, Dict[str, AttributeValue]]]:
         if not isinstance(patch, OtelSpanPatch):
             langfuse_logger.error(
                 "Masking error: mask_otel_spans returned an invalid span patch. Dropping "
@@ -430,6 +432,115 @@ class LangfuseTransformingSpanExporter(SpanExporter):
             )
             return None
 
+        patched_attributes = self._apply_attribute_patch(
+            span=span, attributes=attributes, patch=patch
+        )
+
+        if patched_attributes is None:
+            return None
+
+        status_description: Any = patch.status_description
+
+        if status_description is not None and not isinstance(status_description, str):
+            langfuse_logger.error(
+                "Masking error: mask_otel_spans returned an invalid status_description. "
+                "Dropping span. span_name='%s' trace_id='%s' span_id='%s' "
+                "status_description_type='%s'",
+                span.name,
+                _get_trace_id(span),
+                _get_span_id(span),
+                type(status_description).__name__,
+            )
+            return None
+
+        patched_events = self._apply_event_patches(
+            span=span, event_patches=patch.event_patches
+        )
+
+        if patched_events is None:
+            return None
+
+        status = span.status
+
+        # OpenTelemetry only allows a description on error statuses.
+        if status_description is not None and status.status_code is StatusCode.ERROR:
+            status = Status(StatusCode.ERROR, status_description)
+
+        return (
+            self._clone_span(
+                span=span,
+                attributes=patched_attributes,
+                events=patched_events,
+                status=status,
+            ),
+            patched_attributes,
+        )
+
+    def _apply_event_patches(
+        self, *, span: ReadableSpan, event_patches: Any
+    ) -> Optional[Sequence[Event]]:
+        events = span.events
+
+        if not isinstance(event_patches, MappingCollection):
+            langfuse_logger.error(
+                "Masking error: mask_otel_spans returned invalid event_patches. Dropping "
+                "span. span_name='%s' trace_id='%s' span_id='%s' event_patches_type='%s'",
+                span.name,
+                _get_trace_id(span),
+                _get_span_id(span),
+                type(event_patches).__name__,
+            )
+            return None
+
+        patched_events = list(events)
+
+        for index, event_patch in event_patches.items():
+            if (
+                not isinstance(index, int)
+                or not 0 <= index < len(events)
+                or not isinstance(event_patch, OtelSpanEventPatch)
+            ):
+                langfuse_logger.error(
+                    "Masking error: mask_otel_spans returned an invalid event patch or an "
+                    "unknown event index. Dropping span. span_name='%s' trace_id='%s' "
+                    "span_id='%s' event_count=%s event_patch_type='%s'",
+                    span.name,
+                    _get_trace_id(span),
+                    _get_span_id(span),
+                    len(events),
+                    type(event_patch).__name__,
+                )
+                return None
+
+            event = events[index]
+            patched_attributes = self._apply_attribute_patch(
+                span=span,
+                attributes=_attributes_dict(event.attributes),
+                patch=event_patch,
+            )
+
+            if patched_attributes is None:
+                return None
+
+            bounded_attributes = BoundedAttributes(
+                maxlen=None, attributes=patched_attributes, immutable=True
+            )
+            bounded_attributes.dropped = event.dropped_attributes
+            patched_events[index] = Event(
+                name=event.name,
+                attributes=bounded_attributes,
+                timestamp=event.timestamp,
+            )
+
+        return patched_events
+
+    def _apply_attribute_patch(
+        self,
+        *,
+        span: ReadableSpan,
+        attributes: Dict[str, AttributeValue],
+        patch: Union[OtelSpanPatch, OtelSpanEventPatch],
+    ) -> Optional[Dict[str, AttributeValue]]:
         set_attributes: Any = patch.set_attributes
         delete_attributes: Any = patch.delete_attributes
 
@@ -510,7 +621,11 @@ class LangfuseTransformingSpanExporter(SpanExporter):
 
     @staticmethod
     def _clone_span(
-        *, span: ReadableSpan, attributes: Dict[str, AttributeValue]
+        *,
+        span: ReadableSpan,
+        attributes: Dict[str, AttributeValue],
+        events: Optional[Sequence[Event]] = None,
+        status: Optional[Status] = None,
     ) -> ReadableSpan:
         return ReadableSpan(
             name=span.name,
@@ -518,10 +633,10 @@ class LangfuseTransformingSpanExporter(SpanExporter):
             parent=span.parent,
             resource=span.resource,
             attributes=_clone_attributes_with_dropped_count(span, attributes),
-            events=_clone_events_with_dropped_count(span),
+            events=_clone_events_with_dropped_count(span, events),
             links=_clone_links_with_dropped_count(span),
             kind=span.kind,
-            status=span.status,
+            status=span.status if status is None else status,
             start_time=span.start_time,
             end_time=span.end_time,
             instrumentation_info=getattr(span, "_instrumentation_info", None),
@@ -576,6 +691,15 @@ def _create_otel_span_data(
         attributes=MappingProxyType(dict(attributes)),
         resource_attributes=MappingProxyType(
             _attributes_dict(span.resource.attributes)
+        ),
+        status_description=span.status.description,
+        events=tuple(
+            OtelSpanEventData(
+                name=event.name,
+                timestamp=event.timestamp,
+                attributes=MappingProxyType(_attributes_dict(event.attributes)),
+            )
+            for event in span.events
         ),
     )
 
@@ -695,9 +819,11 @@ def _clone_attributes_with_dropped_count(
     return cloned_attributes
 
 
-def _clone_events_with_dropped_count(span: ReadableSpan) -> BoundedList:
+def _clone_events_with_dropped_count(
+    span: ReadableSpan, events: Optional[Sequence[Event]] = None
+) -> BoundedList:
     cloned_events: BoundedList = BoundedList(cast(Any, None))
-    cloned_events.extend(span.events)
+    cloned_events.extend(span.events if events is None else events)
     cloned_events.dropped = span.dropped_events
 
     return cloned_events

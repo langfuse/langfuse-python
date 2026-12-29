@@ -87,17 +87,38 @@ class OtelSpanIdentifier:
 
 
 @dataclass(frozen=True)
+class OtelSpanEventData:
+    """Read-only snapshot of one OpenTelemetry span event.
+
+    OpenTelemetry records an exception that escapes a span context manager as an
+    event named `exception` with the attributes `exception.type`,
+    `exception.message` and `exception.stacktrace`.
+
+    Attributes:
+        name: Event name.
+        timestamp: Event time in nanoseconds since the Unix epoch.
+        attributes: Read-only event attributes that will be exported unless
+            patched.
+    """
+
+    name: str
+    timestamp: int
+    attributes: Mapping[str, AttributeValue]
+
+
+@dataclass(frozen=True)
 class OtelSpanData:
     """Read-only OpenTelemetry span snapshot passed to `mask_otel_spans`.
 
     The snapshot contains the span data that Langfuse is about to export after
     the SDK has applied `should_export_span` filtering and export-stage media
     processing. The mappings are immutable views and mutating them is not
-    supported; return an `OtelSpanPatch` to change exported attributes.
+    supported; return an `OtelSpanPatch` to change exported data.
 
-    `mask_otel_spans` can only change span attributes. It cannot change the
-    span name, IDs, parent relationship, resource attributes, events, links, or
-    instrumentation scope.
+    `mask_otel_spans` can change span attributes, the status description, and
+    event attributes. It cannot change the span name, IDs, parent relationship,
+    resource attributes, status code, event names, links, or instrumentation
+    scope.
 
     Attributes:
         trace_id: Lowercase 32-character hexadecimal OpenTelemetry trace ID.
@@ -115,6 +136,11 @@ class OtelSpanData:
         resource_attributes: Read-only resource attributes from the span's
             OpenTelemetry resource. These are available for decisions only and
             cannot be patched through `mask_otel_spans`.
+        status_description: Description of an error status, usually the exception
+            message, or `None` if there is none. Langfuse shows it as the status
+            message when the span has no `langfuse.observation.status_message`
+            attribute.
+        events: Read-only span events in recording order.
     """
 
     trace_id: str
@@ -125,6 +151,8 @@ class OtelSpanData:
     instrumentation_scope_version: Optional[str]
     attributes: Mapping[str, AttributeValue]
     resource_attributes: Mapping[str, AttributeValue]
+    status_description: Optional[str] = None
+    events: Sequence[OtelSpanEventData] = ()
 
 
 @dataclass(frozen=True)
@@ -172,10 +200,27 @@ class MaskOtelSpansParams:
 
 
 @dataclass(frozen=True)
-class OtelSpanPatch:
-    """Attribute changes to apply to one OpenTelemetry span before export.
+class OtelSpanEventPatch:
+    """Attribute changes to apply to one OpenTelemetry span event before export.
 
-    Patches are sparse: include only the attributes that should change. Langfuse
+    The same rules as for span attributes in `OtelSpanPatch` apply.
+
+    Attributes:
+        set_attributes: Attribute values to add or replace on the exported event.
+        delete_attributes: Attribute keys to remove from the exported event.
+    """
+
+    set_attributes: Mapping[str, AttributeValue] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
+    delete_attributes: Sequence[str] = field(default_factory=tuple)
+
+
+@dataclass(frozen=True)
+class OtelSpanPatch:
+    """Changes to apply to one OpenTelemetry span before export.
+
+    Patches are sparse: include only the data that should change. Langfuse
     deletes `delete_attributes` first and then applies `set_attributes`, so a key
     present in both fields is exported with the value from `set_attributes`.
 
@@ -195,15 +240,50 @@ class OtelSpanPatch:
         )
         ```
 
+    Error text can be in three places on the same span, so redact all of them:
+
+        ```python
+        STATUS_MESSAGE = "langfuse.observation.status_message"
+
+        def redact_error_text(span: OtelSpanData) -> OtelSpanPatch:
+            return OtelSpanPatch(
+                set_attributes={STATUS_MESSAGE: "[REDACTED]"}
+                if STATUS_MESSAGE in span.attributes
+                else {},
+                status_description="[REDACTED]"
+                if span.status_description
+                else None,
+                event_patches={
+                    index: OtelSpanEventPatch(
+                        delete_attributes=(
+                            "exception.message",
+                            "exception.stacktrace",
+                        )
+                    )
+                    for index, event in enumerate(span.events)
+                    if event.name == "exception"
+                },
+            )
+        ```
+
     Attributes:
         set_attributes: Attribute values to add or replace on the exported span.
         delete_attributes: Attribute keys to remove from the exported span.
+        status_description: Replacement for the status description. `None` leaves
+            it unchanged and an empty string clears it. Ignored for spans without
+            an error status, because they have no description.
+        event_patches: Mapping from the index in `OtelSpanData.events` to the
+            patch for that event. Omitted events stay unchanged.
     """
 
     set_attributes: Mapping[str, AttributeValue] = field(
         default_factory=lambda: MappingProxyType({})
     )
     delete_attributes: Sequence[str] = field(default_factory=tuple)
+    status_description: Optional[str] = None
+    event_patches: Mapping[int, OtelSpanEventPatch] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
 
 
 @dataclass(frozen=True)
@@ -222,7 +302,7 @@ class MaskOtelSpansResult:
 
     Attributes:
         span_patches: Mapping from identifiers in `MaskOtelSpansParams.spans` to
-            sparse attribute patches.
+            sparse patches.
     """
 
     span_patches: Mapping[OtelSpanIdentifier, Optional[OtelSpanPatch]] = field(
