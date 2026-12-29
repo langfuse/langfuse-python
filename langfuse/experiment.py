@@ -1035,10 +1035,11 @@ def _normalize_evaluator_result(result: Any) -> List[Evaluation]:
 async def _call_evaluator(evaluator: Callable[..., Any], **kwargs: Any) -> Any:
     """Call a sync or async evaluator without normalizing its result."""
     if getattr(evaluator, "_run_in_thread", False):
-        return await asyncio.to_thread(evaluator, **kwargs)
+        result = await asyncio.to_thread(evaluator, **kwargs)
+    else:
+        result = evaluator(**kwargs)
 
-    result = evaluator(**kwargs)
-
+    # An async wrapper made with functools.wraps carries the marker too.
     if asyncio.iscoroutine(result):
         result = await result
 
@@ -1110,7 +1111,7 @@ def create_evaluator_from_autoevals(
             metadata=evaluation.metadata,
         )
 
-    # Autoevals scorers make blocking LLM calls. The evaluator itself stays sync so
+    # Autoevals scorers can make blocking LLM calls. The evaluator itself stays sync so
     # that it can still be called directly.
     setattr(langfuse_evaluator, "_run_in_thread", True)
 

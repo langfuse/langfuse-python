@@ -1,6 +1,7 @@
 """Tests for ``langfuse.experiment`` — ``RunnerContext`` and ``RegressionError``."""
 
 import asyncio
+import functools
 import inspect
 import json
 import threading
@@ -23,6 +24,7 @@ from langfuse.batch_evaluation import CompositeEvaluatorFunction
 from langfuse.experiment import (
     ExperimentItemResult,
     ExperimentResult,
+    _run_evaluator,
     create_evaluator_from_autoevals,
 )
 
@@ -998,6 +1000,24 @@ class TestAutoevalsEvaluator:
         )
 
         assert [len(item.evaluations) for item in result.item_results] == [1, 1]
+
+    @pytest.mark.asyncio
+    async def test_async_wrapper_keeps_its_scores(self):
+        class ConstantScorer(Scorer):
+            def _run_eval_sync(self, output, expected=None, **kwargs):
+                return Score(name="constant", score=1)
+
+        evaluator = create_evaluator_from_autoevals(ConstantScorer())
+
+        @functools.wraps(evaluator)
+        async def wrapper(**kwargs):
+            return evaluator(**kwargs)
+
+        evaluations = await _run_evaluator(
+            wrapper, input="q", output="a", expected_output="a", metadata=None
+        )
+
+        assert [evaluation.value for evaluation in evaluations] == [1]
 
     @pytest.mark.parametrize(
         ("metadata", "comment"),
