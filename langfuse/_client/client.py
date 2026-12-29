@@ -2951,6 +2951,7 @@ class Langfuse:
                     metadata=evaluation.metadata,
                     data_type=evaluation.data_type,  # type: ignore
                     config_id=evaluation.config_id,
+                    environment=LANGFUSE_SDK_EXPERIMENT_ENVIRONMENT,
                 )
 
             except Exception as e:
@@ -3212,6 +3213,7 @@ class Langfuse:
                                         metadata=evaluation.metadata,
                                         config_id=evaluation.config_id,
                                         data_type=evaluation.data_type,  # type: ignore
+                                        environment=LANGFUSE_SDK_EXPERIMENT_ENVIRONMENT,
                                     )
                                 except Exception as e:
                                     langfuse_logger.error(
@@ -3279,6 +3281,7 @@ class Langfuse:
                                         metadata=composite_evaluation.metadata,
                                         config_id=composite_evaluation.config_id,
                                         data_type=composite_evaluation.data_type,  # type: ignore
+                                        environment=LANGFUSE_SDK_EXPERIMENT_ENVIRONMENT,
                                     )
                                 except Exception as e:
                                     langfuse_logger.error(
