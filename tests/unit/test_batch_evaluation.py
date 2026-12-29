@@ -1,5 +1,6 @@
 """Unit tests for batch evaluation on the v2 observations API."""
 
+import asyncio
 import inspect
 import json
 from datetime import datetime, timedelta, timezone
@@ -389,6 +390,56 @@ async def test_async_mapper_and_evaluator_are_awaited():
     result = await run(runner, mapper=async_mapper, evaluators=[async_evaluator])
 
     assert result.total_scores_created == 2
+
+
+@pytest.mark.asyncio
+async def test_batch_callbacks_can_return_futures_and_tasks():
+    runner, _, client = make_runner([make_observation(1)])
+    loop = asyncio.get_running_loop()
+
+    def map_later(*, item):
+        future = loop.create_future()
+        loop.call_soon(future.set_result, mapper(item=item))
+        return future
+
+    def scheduled_evaluator(**kwargs):
+        return asyncio.create_task(asyncio.sleep(0, result=length_evaluator(**kwargs)))
+
+    def composite(*, evaluations, **kwargs):
+        future = loop.create_future()
+        future.set_result([Evaluation(name="total", value=evaluations[0].value)])
+        return future
+
+    result = await run(
+        runner,
+        mapper=map_later,
+        evaluators=[scheduled_evaluator],
+        composite_evaluator=composite,
+    )
+
+    assert result.total_scores_created == 1
+    assert result.total_composite_scores_created == 1
+    assert [e.name for e in result.item_evaluations["obs-1"]] == ["length", "total"]
+    assert [call.kwargs["value"] for call in client.create_score.call_args_list] == [
+        len("answer 1"),
+        len("answer 1"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_failed_awaitable_is_counted_as_an_evaluator_failure():
+    runner, _, client = make_runner([make_observation(1)])
+
+    class FailedScore:
+        def __await__(self):
+            raise RuntimeError("judge failed")
+
+    result = await run(runner, evaluators=[lambda **kwargs: FailedScore()])
+
+    [stats] = result.evaluator_stats
+    assert stats.successful_runs == 0
+    assert stats.failed_runs == result.total_evaluations_failed == 1
+    client.create_score.assert_not_called()
 
 
 @pytest.mark.asyncio

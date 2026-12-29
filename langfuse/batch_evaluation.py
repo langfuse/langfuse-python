@@ -8,6 +8,7 @@ handling, retry logic, and resume capability.
 """
 
 import asyncio
+import inspect
 import json
 import time
 from typing import (
@@ -1256,9 +1257,9 @@ class BatchEvaluationRunner:
         Raises:
             Exception: If evaluator raises an exception (not caught).
         """
-        result = evaluator(**kwargs)
+        result: object = evaluator(**kwargs)
 
-        if asyncio.iscoroutine(result):
+        if inspect.isawaitable(result):
             result = await result
 
         if isinstance(result, (dict, Evaluation)):
@@ -1286,9 +1287,9 @@ class BatchEvaluationRunner:
             Exception: If mapper raises an exception.
         """
         result = mapper(item=item)
-        if asyncio.iscoroutine(result):
-            return await result  # type: ignore
-        return result  # type: ignore
+        if inspect.isawaitable(result):
+            return await result
+        return result
 
     async def _run_composite_evaluator(
         self,
@@ -1315,14 +1316,14 @@ class BatchEvaluationRunner:
         Raises:
             Exception: If composite evaluator raises an exception.
         """
-        result = composite_evaluator(
+        result: object = composite_evaluator(
             input=input,
             output=output,
             expected_output=expected_output,
             metadata=metadata,
             evaluations=evaluations,
         )
-        if asyncio.iscoroutine(result):
+        if inspect.isawaitable(result):
             result = await result
 
         if isinstance(result, (dict, Evaluation)):
