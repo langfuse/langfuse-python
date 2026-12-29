@@ -486,6 +486,49 @@ def test_disable_caching_when_ttl_zero(mock_time, langfuse: Langfuse):
 
 
 @patch.object(PromptCacheItem, "get_epoch_seconds")
+def test_ttl_zero_call_does_not_write_to_cache(mock_time, langfuse: Langfuse):
+    """A cache_ttl_seconds=0 call must not populate the cache, otherwise it
+    replaces the entry that default-TTL callers rely on."""
+    mock_time.return_value = 0
+    prompt_name = "test_ttl_zero_call_does_not_write_to_cache"
+
+    prompt_v1 = Prompt_Text(
+        name=prompt_name,
+        version=1,
+        prompt="v1",
+        labels=["production"],
+        type="text",
+        config={},
+        tags=[],
+    )
+    prompt_v2 = Prompt_Text(
+        name=prompt_name,
+        version=2,
+        prompt="v2",
+        labels=["production"],
+        type="text",
+        config={},
+        tags=[],
+    )
+
+    mock_server_call = langfuse.api.prompts.get
+    mock_server_call.side_effect = [prompt_v1, prompt_v2]
+
+    first = langfuse.get_prompt(prompt_name, cache_ttl_seconds=0)
+    assert first.version == 1
+    assert (
+        langfuse._resources.prompt_cache.get(
+            "test_ttl_zero_call_does_not_write_to_cache-label:production"
+        )
+        is None
+    )
+
+    second = langfuse.get_prompt(prompt_name)
+    assert mock_server_call.call_count == 2
+    assert second.version == 2
+
+
+@patch.object(PromptCacheItem, "get_epoch_seconds")
 def test_get_stale_prompt_when_expired_cache_default_ttl(mock_time, langfuse: Langfuse):
     import logging
 
