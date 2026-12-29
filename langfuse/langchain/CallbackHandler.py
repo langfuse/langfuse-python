@@ -215,17 +215,15 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
         if run_id in self._run_states:
             return
 
-        if parent_run_id is None:
+        parent_state = self._run_states.get(parent_run_id) if parent_run_id else None
+        if parent_state is None:
             root_run_id = run_id
             self._root_run_states[root_run_id] = _RootRunState(
                 run_ids={run_id},
                 resume_key=self._get_langgraph_resume_key(metadata),
             )
         else:
-            parent_state = self._run_states.get(parent_run_id)
-            root_run_id = (
-                parent_state.root_run_id if parent_state is not None else parent_run_id
-            )
+            root_run_id = parent_state.root_run_id
             root_run_state = self._root_run_states.setdefault(
                 root_run_id, _RootRunState()
             )
@@ -713,6 +711,10 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
 
         if token:
             _detach_context_token_safely(token)
+
+        # A handler attached only to a subchain never sees its parent's end event.
+        if run_id in self._root_run_states and self._get_parent_run_id(run_id):
+            self._reset(run_id)
 
         return cast(
             Union[
