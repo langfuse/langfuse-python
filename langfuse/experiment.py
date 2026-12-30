@@ -12,6 +12,7 @@ from typing import (
     TYPE_CHECKING,
     Any,
     Awaitable,
+    Callable,
     Dict,
     List,
     Optional,
@@ -1031,6 +1032,20 @@ def _normalize_evaluator_result(result: Any) -> List[Evaluation]:
     ]
 
 
+async def _call_evaluator(evaluator: Callable[..., Any], **kwargs: Any) -> Any:
+    """Call a sync or async evaluator without normalizing its result."""
+    if getattr(evaluator, "_run_in_thread", False):
+        result = await asyncio.to_thread(evaluator, **kwargs)
+    else:
+        result = evaluator(**kwargs)
+
+    # An async wrapper made with functools.wraps carries the marker too.
+    if asyncio.iscoroutine(result):
+        result = await result
+
+    return result
+
+
 async def _run_evaluator(
     evaluator: Union[EvaluatorFunction, RunEvaluatorFunction],
     *,
@@ -1039,11 +1054,7 @@ async def _run_evaluator(
 ) -> List[Evaluation]:
     """Run an evaluator function and normalize the result."""
     try:
-        result = evaluator(**kwargs)
-
-        # Handle async evaluators
-        if asyncio.iscoroutine(result):
-            result = await result
+        result = await _call_evaluator(evaluator, **kwargs)
 
         return _normalize_evaluator_result(result)
 
@@ -1091,13 +1102,18 @@ def create_evaluator_from_autoevals(
         evaluation = autoevals_evaluator(
             input=input, output=output, expected=expected_output, **kwargs
         )
+        score_metadata = evaluation.metadata or {}
 
         return Evaluation(
             name=evaluation.name,
             value=evaluation.score,
-            comment=(evaluation.metadata or {}).get("comment"),
+            comment=score_metadata.get("comment") or score_metadata.get("rationale"),
             metadata=evaluation.metadata,
         )
+
+    # Autoevals scorers can make blocking LLM calls. The evaluator itself stays sync so
+    # that it can still be called directly.
+    setattr(langfuse_evaluator, "_run_in_thread", True)
 
     return langfuse_evaluator
 

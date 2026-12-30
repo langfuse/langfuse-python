@@ -24,7 +24,7 @@ from typing import (
 )
 
 from langfuse.api import ObservationV2
-from langfuse.experiment import Evaluation, EvaluatorFunction
+from langfuse.experiment import Evaluation, EvaluatorFunction, _call_evaluator
 from langfuse.logger import langfuse_logger as logger
 
 if TYPE_CHECKING:
@@ -1256,10 +1256,7 @@ class BatchEvaluationRunner:
         Raises:
             Exception: If evaluator raises an exception (not caught).
         """
-        result = evaluator(**kwargs)
-
-        if asyncio.iscoroutine(result):
-            result = await result
+        result = await _call_evaluator(evaluator, **kwargs)
 
         if isinstance(result, (dict, Evaluation)):
             return [result]  # type: ignore

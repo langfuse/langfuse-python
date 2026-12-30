@@ -1,8 +1,10 @@
 """Tests for ``langfuse.experiment`` — ``RunnerContext`` and ``RegressionError``."""
 
 import asyncio
+import functools
 import inspect
 import json
+import threading
 import time
 import typing
 from datetime import datetime, timezone
@@ -10,6 +12,7 @@ from typing import get_type_hints
 from unittest.mock import MagicMock
 
 import pytest
+from autoevals import Score, Scorer
 from opentelemetry import trace as otel_trace_api
 
 from langfuse import Evaluation, RegressionError, RunnerContext
@@ -18,7 +21,12 @@ from langfuse._client.client import Langfuse
 from langfuse._client.datasets import DatasetClient
 from langfuse.api import DatasetItem, DatasetStatus
 from langfuse.batch_evaluation import CompositeEvaluatorFunction
-from langfuse.experiment import ExperimentItemResult, ExperimentResult
+from langfuse.experiment import (
+    ExperimentItemResult,
+    ExperimentResult,
+    _run_evaluator,
+    create_evaluator_from_autoevals,
+)
 
 
 def _noop_task(*, item, **kwargs):  # pragma: no cover - never invoked via mock
@@ -965,3 +973,68 @@ class TestExperimentEventLoop:
         await beat
 
         assert max(gaps) < 0.25
+
+
+class TestAutoevalsEvaluator:
+    @pytest.mark.asyncio
+    async def test_scorers_run_concurrently(self, langfuse_memory_client, monkeypatch):
+        monkeypatch.setattr(langfuse_memory_client, "_get_project_id", lambda: "p")
+        # Only passes once both items are being scored at the same time.
+        barrier = threading.Barrier(2, timeout=2)
+
+        class BlockingScorer(Scorer):
+            def _run_eval_sync(self, output, expected=None, **kwargs):
+                barrier.wait()
+                return Score(name="blocking", score=1)
+
+        result = await langfuse_memory_client._run_experiment_async(
+            name="exp",
+            run_name="run",
+            description=None,
+            data=[{"input": "a"}, {"input": "b"}],
+            task=lambda *, item, **kwargs: item["input"],
+            evaluators=[create_evaluator_from_autoevals(BlockingScorer())],
+            composite_evaluator=None,
+            run_evaluators=[],
+            max_concurrency=2,
+        )
+
+        assert [len(item.evaluations) for item in result.item_results] == [1, 1]
+
+    @pytest.mark.asyncio
+    async def test_async_wrapper_keeps_its_scores(self):
+        class ConstantScorer(Scorer):
+            def _run_eval_sync(self, output, expected=None, **kwargs):
+                return Score(name="constant", score=1)
+
+        evaluator = create_evaluator_from_autoevals(ConstantScorer())
+
+        @functools.wraps(evaluator)
+        async def wrapper(**kwargs):
+            return evaluator(**kwargs)
+
+        evaluations = await _run_evaluator(
+            wrapper, input="q", output="a", expected_output="a", metadata=None
+        )
+
+        assert [evaluation.value for evaluation in evaluations] == [1]
+
+    @pytest.mark.parametrize(
+        ("metadata", "comment"),
+        [
+            ({"choice": "A", "rationale": "same facts"}, "same facts"),
+            ({"comment": "mine", "rationale": "same facts"}, "mine"),
+            (None, None),
+        ],
+    )
+    def test_direct_call_returns_evaluation_with_comment(self, metadata, comment):
+        class MetadataScorer(Scorer):
+            def _run_eval_sync(self, output, expected=None, **kwargs):
+                return Score(name="judge", score=1, metadata=metadata)
+
+        evaluation = create_evaluator_from_autoevals(MetadataScorer())(
+            input="q", output="a", expected_output="a", metadata=None
+        )
+
+        assert isinstance(evaluation, Evaluation)
+        assert evaluation.comment == comment
