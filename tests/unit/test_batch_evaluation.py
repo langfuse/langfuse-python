@@ -450,3 +450,77 @@ async def test_duplicate_rows_split_across_an_empty_page_are_evaluated_once():
         call.kwargs["observation_id"] for call in client.create_score.call_args_list
     ]
     assert sorted(scored_ids) == [f"obs-{i}" for i in range(4)]
+
+
+@pytest.mark.asyncio
+async def test_dict_scores_from_item_and_composite_evaluators_are_normalized():
+    runner, _, client = make_runner([make_observation(1)])
+
+    def dict_evaluator(**kwargs):
+        return {
+            "name": "item_dict",
+            "value": 0.9,
+            "comment": "from dict",
+            "metadata": {"source": "item"},
+        }
+
+    async def list_dict_evaluator(**kwargs):
+        return [
+            {"name": "list_dict", "value": 0.5},
+            Evaluation(name="list_eval", value=1.0),
+        ]
+
+    def dict_composite_evaluator(*, evaluations, **kwargs):
+        assert len(evaluations) == 3
+        assert all(isinstance(ev, Evaluation) for ev in evaluations)
+        return {
+            "name": "composite_dict",
+            "value": 0.8,
+            "comment": "combined",
+            "metadata": {"count": len(evaluations)},
+        }
+
+    result = await run(
+        runner,
+        evaluators=[dict_evaluator, list_dict_evaluator],
+        composite_evaluator=dict_composite_evaluator,
+    )
+
+    assert result.total_items_processed == 1
+    assert result.total_items_failed == 0
+    assert result.total_evaluations_failed == 0
+    assert result.total_scores_created == 3
+    assert result.total_composite_scores_created == 1
+    assert client.create_score.call_count == 4
+
+    scores_by_name = {
+        call.kwargs["name"]: call.kwargs for call in client.create_score.call_args_list
+    }
+    assert scores_by_name["item_dict"]["value"] == 0.9
+    assert scores_by_name["item_dict"]["comment"] == "from dict"
+    assert scores_by_name["item_dict"]["metadata"]["source"] == "item"
+    assert scores_by_name["list_dict"]["value"] == 0.5
+    assert scores_by_name["list_eval"]["value"] == 1.0
+    assert scores_by_name["composite_dict"]["value"] == 0.8
+    assert scores_by_name["composite_dict"]["comment"] == "combined"
+    assert scores_by_name["composite_dict"]["metadata"]["count"] == 3
+
+
+@pytest.mark.asyncio
+async def test_composite_evaluator_list_of_dicts_is_normalized():
+    runner, _, client = make_runner([make_observation(1)])
+
+    async def async_composite_list(**kwargs):
+        return [
+            {"name": "comp_a", "value": 0.25},
+            {"name": "comp_b", "value": 0.75},
+        ]
+
+    result = await run(runner, composite_evaluator=async_composite_list)
+
+    assert result.total_items_failed == 0
+    assert result.total_scores_created == 1
+    assert result.total_composite_scores_created == 2
+    assert client.create_score.call_count == 3
+    created_names = [call.kwargs["name"] for call in client.create_score.call_args_list]
+    assert "comp_a" in created_names and "comp_b" in created_names
