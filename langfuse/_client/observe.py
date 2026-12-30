@@ -784,8 +784,14 @@ class _ContextPreservedAsyncGeneratorWrapper:
             raise  # Re-raise StopAsyncIteration
         except asyncio.CancelledError as e:
             if self._generator_never_resumed():
-                # Defer span end so aclose() can run the generator's cleanup first.
+                # async-for cancellation does not call aclose(). Close now so
+                # generator cleanup can still update the span, then end it.
                 self._pending_error = e
+                try:
+                    await asyncio.shield(self.aclose())
+                except Exception:
+                    # aclose() already finalized the span with the cleanup error.
+                    pass
                 raise
             self._finalize_with_error(e)
             raise
