@@ -6,22 +6,62 @@ import typing
 from importlib import import_module
 
 if typing.TYPE_CHECKING:
+    from .create_live_topic_map_request import CreateLiveTopicMapRequest
+    from .create_snapshot_topic_map_request import CreateSnapshotTopicMapRequest
+    from .create_topic_facet_request import CreateTopicFacetRequest
+    from .create_topic_map_request import (
+        CreateTopicMapRequest,
+        CreateTopicMapRequest_Live,
+        CreateTopicMapRequest_Snapshot,
+    )
+    from .delete_topic_map_request import DeleteTopicMapRequest
+    from .delete_topic_map_response import DeleteTopicMapResponse
+    from .preview_topic_map_request import PreviewTopicMapRequest
+    from .preview_topic_map_response import PreviewTopicMapResponse
+    from .refresh_topic_map_request import RefreshTopicMapRequest
+    from .refresh_topic_map_response import RefreshTopicMapResponse
     from .topic import Topic
     from .topic_assignment import TopicAssignment
     from .topic_assignment_list import TopicAssignmentList
     from .topic_assignment_status import TopicAssignmentStatus
     from .topic_assignment_topic import TopicAssignmentTopic
     from .topic_facet import TopicFacet
+    from .topic_facet_clustering import TopicFacetClustering
+    from .topic_facet_clustering_input import TopicFacetClusteringInput
+    from .topic_facet_clustering_mode import TopicFacetClusteringMode
     from .topic_facet_counts import TopicFacetCounts
+    from .topic_facet_detail import TopicFacetDetail
+    from .topic_facet_display import TopicFacetDisplay
+    from .topic_facet_display_input import TopicFacetDisplayInput
+    from .topic_facet_label_color import TopicFacetLabelColor
+    from .topic_facet_label_option import TopicFacetLabelOption
+    from .topic_facet_labels import TopicFacetLabels
+    from .topic_facet_labels_input import TopicFacetLabelsInput
     from .topic_facet_list import TopicFacetList
+    from .topic_facet_output_config import TopicFacetOutputConfig
+    from .topic_facet_output_config_input import TopicFacetOutputConfigInput
+    from .topic_facet_output_definition import TopicFacetOutputDefinition
+    from .topic_facet_output_definition_input import TopicFacetOutputDefinitionInput
+    from .topic_facet_prompt import TopicFacetPrompt
     from .topic_facet_ref import TopicFacetRef
+    from .topic_facet_version import TopicFacetVersion
     from .topic_list import TopicList
     from .topic_map import TopicMap
+    from .topic_map_detail import TopicMapDetail
     from .topic_map_facet import TopicMapFacet
+    from .topic_map_filter import TopicMapFilter
     from .topic_map_kind import TopicMapKind
     from .topic_map_list import TopicMapList
+    from .topic_map_preview_coverage import TopicMapPreviewCoverage
+    from .topic_map_preview_trace import TopicMapPreviewTrace
+    from .topic_map_refresh import TopicMapRefresh
+    from .topic_map_refresh_attempt import TopicMapRefreshAttempt
+    from .topic_map_refresh_run import TopicMapRefreshRun
+    from .topic_request_id import TopicRequestId
     from .topic_result_list_meta import TopicResultListMeta
     from .topic_results_order_by import TopicResultsOrderBy
+    from .topic_snapshot_selection import TopicSnapshotSelection
+    from .topic_snapshot_summarize import TopicSnapshotSummarize
     from .topic_status_counts import TopicStatusCounts
     from .topic_summary import TopicSummary
     from .topic_summary_list import TopicSummaryList
@@ -29,23 +69,63 @@ if typing.TYPE_CHECKING:
     from .topic_window import TopicWindow
     from .topic_with_status import TopicWithStatus
     from .topics_order_by import TopicsOrderBy
+    from .update_topic_facet_request import UpdateTopicFacetRequest
+    from .update_topic_map_request import UpdateTopicMapRequest
 _dynamic_imports: typing.Dict[str, str] = {
+    "CreateLiveTopicMapRequest": ".create_live_topic_map_request",
+    "CreateSnapshotTopicMapRequest": ".create_snapshot_topic_map_request",
+    "CreateTopicFacetRequest": ".create_topic_facet_request",
+    "CreateTopicMapRequest": ".create_topic_map_request",
+    "CreateTopicMapRequest_Live": ".create_topic_map_request",
+    "CreateTopicMapRequest_Snapshot": ".create_topic_map_request",
+    "DeleteTopicMapRequest": ".delete_topic_map_request",
+    "DeleteTopicMapResponse": ".delete_topic_map_response",
+    "PreviewTopicMapRequest": ".preview_topic_map_request",
+    "PreviewTopicMapResponse": ".preview_topic_map_response",
+    "RefreshTopicMapRequest": ".refresh_topic_map_request",
+    "RefreshTopicMapResponse": ".refresh_topic_map_response",
     "Topic": ".topic",
     "TopicAssignment": ".topic_assignment",
     "TopicAssignmentList": ".topic_assignment_list",
     "TopicAssignmentStatus": ".topic_assignment_status",
     "TopicAssignmentTopic": ".topic_assignment_topic",
     "TopicFacet": ".topic_facet",
+    "TopicFacetClustering": ".topic_facet_clustering",
+    "TopicFacetClusteringInput": ".topic_facet_clustering_input",
+    "TopicFacetClusteringMode": ".topic_facet_clustering_mode",
     "TopicFacetCounts": ".topic_facet_counts",
+    "TopicFacetDetail": ".topic_facet_detail",
+    "TopicFacetDisplay": ".topic_facet_display",
+    "TopicFacetDisplayInput": ".topic_facet_display_input",
+    "TopicFacetLabelColor": ".topic_facet_label_color",
+    "TopicFacetLabelOption": ".topic_facet_label_option",
+    "TopicFacetLabels": ".topic_facet_labels",
+    "TopicFacetLabelsInput": ".topic_facet_labels_input",
     "TopicFacetList": ".topic_facet_list",
+    "TopicFacetOutputConfig": ".topic_facet_output_config",
+    "TopicFacetOutputConfigInput": ".topic_facet_output_config_input",
+    "TopicFacetOutputDefinition": ".topic_facet_output_definition",
+    "TopicFacetOutputDefinitionInput": ".topic_facet_output_definition_input",
+    "TopicFacetPrompt": ".topic_facet_prompt",
     "TopicFacetRef": ".topic_facet_ref",
+    "TopicFacetVersion": ".topic_facet_version",
     "TopicList": ".topic_list",
     "TopicMap": ".topic_map",
+    "TopicMapDetail": ".topic_map_detail",
     "TopicMapFacet": ".topic_map_facet",
+    "TopicMapFilter": ".topic_map_filter",
     "TopicMapKind": ".topic_map_kind",
     "TopicMapList": ".topic_map_list",
+    "TopicMapPreviewCoverage": ".topic_map_preview_coverage",
+    "TopicMapPreviewTrace": ".topic_map_preview_trace",
+    "TopicMapRefresh": ".topic_map_refresh",
+    "TopicMapRefreshAttempt": ".topic_map_refresh_attempt",
+    "TopicMapRefreshRun": ".topic_map_refresh_run",
+    "TopicRequestId": ".topic_request_id",
     "TopicResultListMeta": ".topic_result_list_meta",
     "TopicResultsOrderBy": ".topic_results_order_by",
+    "TopicSnapshotSelection": ".topic_snapshot_selection",
+    "TopicSnapshotSummarize": ".topic_snapshot_summarize",
     "TopicStatusCounts": ".topic_status_counts",
     "TopicSummary": ".topic_summary",
     "TopicSummaryList": ".topic_summary_list",
@@ -53,6 +133,8 @@ _dynamic_imports: typing.Dict[str, str] = {
     "TopicWindow": ".topic_window",
     "TopicWithStatus": ".topic_with_status",
     "TopicsOrderBy": ".topics_order_by",
+    "UpdateTopicFacetRequest": ".update_topic_facet_request",
+    "UpdateTopicMapRequest": ".update_topic_map_request",
 }
 
 
@@ -84,22 +166,60 @@ def __dir__():
 
 
 __all__ = [
+    "CreateLiveTopicMapRequest",
+    "CreateSnapshotTopicMapRequest",
+    "CreateTopicFacetRequest",
+    "CreateTopicMapRequest",
+    "CreateTopicMapRequest_Live",
+    "CreateTopicMapRequest_Snapshot",
+    "DeleteTopicMapRequest",
+    "DeleteTopicMapResponse",
+    "PreviewTopicMapRequest",
+    "PreviewTopicMapResponse",
+    "RefreshTopicMapRequest",
+    "RefreshTopicMapResponse",
     "Topic",
     "TopicAssignment",
     "TopicAssignmentList",
     "TopicAssignmentStatus",
     "TopicAssignmentTopic",
     "TopicFacet",
+    "TopicFacetClustering",
+    "TopicFacetClusteringInput",
+    "TopicFacetClusteringMode",
     "TopicFacetCounts",
+    "TopicFacetDetail",
+    "TopicFacetDisplay",
+    "TopicFacetDisplayInput",
+    "TopicFacetLabelColor",
+    "TopicFacetLabelOption",
+    "TopicFacetLabels",
+    "TopicFacetLabelsInput",
     "TopicFacetList",
+    "TopicFacetOutputConfig",
+    "TopicFacetOutputConfigInput",
+    "TopicFacetOutputDefinition",
+    "TopicFacetOutputDefinitionInput",
+    "TopicFacetPrompt",
     "TopicFacetRef",
+    "TopicFacetVersion",
     "TopicList",
     "TopicMap",
+    "TopicMapDetail",
     "TopicMapFacet",
+    "TopicMapFilter",
     "TopicMapKind",
     "TopicMapList",
+    "TopicMapPreviewCoverage",
+    "TopicMapPreviewTrace",
+    "TopicMapRefresh",
+    "TopicMapRefreshAttempt",
+    "TopicMapRefreshRun",
+    "TopicRequestId",
     "TopicResultListMeta",
     "TopicResultsOrderBy",
+    "TopicSnapshotSelection",
+    "TopicSnapshotSummarize",
     "TopicStatusCounts",
     "TopicSummary",
     "TopicSummaryList",
@@ -107,4 +227,6 @@ __all__ = [
     "TopicWindow",
     "TopicWithStatus",
     "TopicsOrderBy",
+    "UpdateTopicFacetRequest",
+    "UpdateTopicMapRequest",
 ]

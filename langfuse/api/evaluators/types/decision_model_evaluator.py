@@ -33,7 +33,7 @@ class DecisionModelEvaluator(EvaluatorBase):
         typing.List[PromptVariableMappingRead], FieldMetadata(alias="variableMapping")
     ] = pydantic.Field()
     """
-    Default mapping from observation data to state keys for the latest version.
+    Default mapping from observation or trace data to state keys for the latest version.
     """
 
     model_config_: typing_extensions.Annotated[
