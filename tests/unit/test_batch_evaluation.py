@@ -5,12 +5,13 @@ import json
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Any, Dict, List, Optional
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
+import httpx
 import pytest
 
 from langfuse import Langfuse
-from langfuse.api import ObservationsV2Response, ObservationV2
+from langfuse.api import LangfuseAPI, ObservationsV2Response, ObservationV2
 from langfuse.batch_evaluation import (
     DEFAULT_BATCH_EVALUATION_FIELDS,
     BatchEvaluationResumeToken,
@@ -278,6 +279,106 @@ async def test_fetch_failure_returns_resume_token_for_failed_page():
         "max_retries": 3,
         "timeout_in_seconds": 60,
     }
+
+
+@pytest.mark.asyncio
+async def test_cursor_cycle_preserves_the_last_safe_checkpoint_and_scores():
+    runner, api, client = make_runner([make_observation(i) for i in range(6)])
+    # A backwards cursor would make later iterations re-score earlier pages.
+    pages = [
+        ObservationsV2Response(data=[make_observation(i)], meta={"cursor": c})
+        for i, c in [(5, "1"), (4, "2"), (3, "3"), (2, "1")]
+    ]
+    with patch.object(
+        api, "get_many", side_effect=[*pages, AssertionError("followed a cycle")]
+    ) as fetch:
+        failed = await run(runner, fetch_batch_size=1)
+
+    assert [c.kwargs["cursor"] for c in fetch.call_args_list] == [None, "1", "2", "3"]
+    assert failed.completed is False
+    assert failed.total_items_fetched == failed.total_items_processed == 3
+    assert failed.total_scores_created == 3
+    assert set(failed.item_evaluations) == {"obs-5", "obs-4", "obs-3"}
+    token = failed.resume_token
+    assert token is not None
+    assert token.cursor == "3"
+    assert token.last_processed_id == "obs-3"
+    assert token.last_page_ids == ["obs-3"]
+    assert token.items_processed == 3
+
+    resumed = await run(runner, fetch_batch_size=1, resume_from=token)
+    assert resumed.completed is True
+    assert resumed.resume_token is None
+    assert [call["cursor"] for call in api.calls] == ["3", "4", "5"]
+    assert [c.kwargs["observation_id"] for c in client.create_score.call_args_list] == [
+        f"obs-{i}" for i in reversed(range(6))
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("last_cursor", ["", "opaque-position"])
+async def test_generated_client_checks_cursor_before_scoring(
+    last_cursor: str, caplog: pytest.LogCaptureFixture
+):
+    runner, _, client = make_runner([])
+    requested = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requested.append(request.url.params.get("cursor"))
+        assert len(requested) <= 2, "unexpected extra observation request"
+        cursor = "opaque-position" if len(requested) == 1 else last_cursor
+        item = make_observation(3 - len(requested))
+        return httpx.Response(
+            200,
+            json={
+                "data": [item.model_dump(mode="json", by_alias=True)],
+                "meta": {"cursor": cursor},
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+        client.api = LangfuseAPI(
+            base_url="http://langfuse.test",
+            username="pk",
+            password="sk",
+            httpx_client=http,
+        )
+        result = await run(runner, fetch_batch_size=1)
+
+    assert requested == [None, "opaque-position"]
+    if last_cursor:
+        assert result.completed is False
+        assert result.resume_token is not None
+        assert result.resume_token.cursor == "opaque-position"
+        assert client.create_score.call_count == 1
+        assert "repeated cursor" in caplog.text
+        assert "opaque-position" not in caplog.text
+    else:
+        assert result.completed is True
+        assert result.resume_token is None
+        assert client.create_score.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_stalled_empty_pages_on_resume_do_not_advance_the_checkpoint():
+    runner, api, client = make_runner([make_observation(i) for i in range(3)])
+    first = await run(runner, max_items=1)
+    token = first.resume_token
+    assert token is not None
+    stalled = ObservationsV2Response(data=[], meta={"cursor": token.cursor})
+    with patch.object(
+        api, "get_many", side_effect=[stalled] * 4 + [AssertionError("no progress")]
+    ) as fetch:
+        failed = await run(runner, resume_from=token, max_items=1)
+
+    assert fetch.call_count == 4
+    assert failed.completed is False
+    assert failed.total_items_fetched == failed.total_scores_created == 0
+    assert failed.resume_token is not None
+    assert failed.resume_token.cursor == token.cursor
+    assert failed.resume_token.items_processed == token.items_processed
+    assert failed.resume_token.last_page_ids == token.last_page_ids
+    assert client.create_score.call_count == 1
 
 
 @pytest.mark.asyncio
