@@ -347,7 +347,7 @@ async def test_async_generator_wrapper_aclose_closes_generator_after_span_ended(
 
 
 @pytest.mark.asyncio
-async def test_async_generator_wrapper_defers_span_end_for_unresumed_cancel() -> None:
+async def test_async_generator_wrapper_cancel_closes_and_ends_span() -> None:
     marker = contextvars.ContextVar("marker", default="ambient")
     seen: list[str] = []
     cleanup_span_states: list[int] = []
@@ -385,14 +385,8 @@ async def test_async_generator_wrapper_defers_span_end_for_unresumed_cancel() ->
     with pytest.raises(asyncio.CancelledError):
         await consumer
 
-    assert raw.ag_frame is not None  # still suspended, never resumed
-    # Span end is deferred so the generator's cleanup can still update it.
-    assert span.ended == 0
-
-    marker.set("ambient-now")
-    await wrapper.aclose()
-
-    assert raw.ag_frame is None  # closed
+    # Cancellation closes the generator and ends the span even without aclose().
+    assert raw.ag_frame is None
     assert seen == ["preserved"]
     assert cleanup_span_states == [0]
     assert span.ended == 1
@@ -401,12 +395,17 @@ async def test_async_generator_wrapper_defers_span_end_for_unresumed_cancel() ->
         {"level": "ERROR", "status_message": "CancelledError"},
     ]
 
+    marker.set("ambient-now")
+    await wrapper.aclose()
+
+    assert span.ended == 1
+
 
 @pytest.mark.asyncio
-async def test_async_generator_wrapper_defers_unresumed_cancel_without_inspect_api(
+async def test_async_generator_wrapper_cancel_closes_without_inspect_api(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Python < 3.12 has no inspect.getasyncgenstate; the fallback must still defer.
+    # Python < 3.12 has no inspect.getasyncgenstate; the fallback must still close.
     monkeypatch.delattr(inspect, "getasyncgenstate", raising=False)
 
     seen: list[str] = []
@@ -438,16 +437,16 @@ async def test_async_generator_wrapper_defers_unresumed_cancel_without_inspect_a
     with pytest.raises(asyncio.CancelledError):
         await consumer
 
-    assert span.ended == 0
-
-    await wrapper.aclose()
-
     assert seen == ["closed"]
     assert span.ended == 1
     assert span.updates[-1] == {
         "level": "ERROR",
         "status_message": "CancelledError",
     }
+
+    await wrapper.aclose()
+
+    assert span.ended == 1
 
 
 @pytest.mark.asyncio
@@ -474,6 +473,50 @@ async def test_async_generator_wrapper_aclose_propagates_cleanup_type_error() ->
 
     assert span.ended == 1
     assert span.updates[-1] == {"level": "ERROR", "status_message": "cleanup failed"}
+
+
+@pytest.mark.asyncio
+async def test_observe_async_generator_cancel_exports_span_without_aclose(
+    langfuse_memory_client: Any, memory_exporter: Any
+) -> None:
+    @observe(name="cancelled_stream")
+    async def cancelled_stream() -> AsyncGenerator[str, None]:
+        try:
+            yield "item_0"
+            yield "item_1"
+        finally:
+            langfuse_memory_client.update_current_span(metadata={"cleaned": True})
+
+    generator = cancelled_stream()
+
+    async def consume() -> None:
+        async for _ in generator:
+            await asyncio.sleep(0)
+
+    consumer = asyncio.create_task(consume())
+    for _ in range(4):
+        await asyncio.sleep(0)
+    # Cancel while the wrapper is awaiting the next chunk.
+    asyncio.get_running_loop().call_soon(consumer.cancel)
+    with pytest.raises(asyncio.CancelledError):
+        await consumer
+
+    # Hold the generator so GC cannot end the span for us.
+    langfuse_memory_client.flush()
+
+    spans = _finished_spans_by_name(memory_exporter, "cancelled_stream")
+    assert len(spans) == 1
+    attributes = spans[0].attributes
+    assert attributes[LangfuseOtelSpanAttributes.OBSERVATION_LEVEL] == "ERROR"
+    assert attributes[LangfuseOtelSpanAttributes.OBSERVATION_STATUS_MESSAGE] == (
+        "CancelledError"
+    )
+    assert (
+        attributes[f"{LangfuseOtelSpanAttributes.OBSERVATION_METADATA}.cleaned"]
+        == "true"
+    )
+
+    await generator.aclose()
 
 
 @pytest.mark.asyncio
