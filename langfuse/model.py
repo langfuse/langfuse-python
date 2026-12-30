@@ -189,10 +189,25 @@ class BasePromptClient(ABC):
         # doubled form is what tells a placeholder's "}}" apart from the
         # two closing braces of nested plain JSON, e.g. {"a": {"b": 1}}.
         stack: List[str] = []
+        # Quote character of the JSON string we are inside, if any. A "}}"
+        # pair inside a quoted string is an escaped brace, even when two
+        # JSON objects are open around it, e.g. {"a": {"b": "}}"}}.
+        quote = None
+        escaped = False
         i, n = 0, len(text)
 
         while i < n:
             ch = text[i]
+
+            if quote is not None:
+                if escaped:
+                    escaped = False
+                elif ch == "\\":
+                    escaped = True
+                elif ch == quote:
+                    quote = None
+            elif ch in {"'", '"'} and stack and stack[-1] == "json":
+                quote = ch
 
             # ---------- opening brace ----------
             if ch == "{":
@@ -226,7 +241,8 @@ class BasePromptClient(ABC):
                     i + 1 < n
                     and text[i + 1] == "}"
                     and not (
-                        len(stack) >= 2
+                        quote is None
+                        and len(stack) >= 2
                         and stack[-1] == "json"
                         and stack[-2] == "json"
                     )

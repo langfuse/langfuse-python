@@ -953,6 +953,19 @@ def test_tool_calls_preservation_in_message_placeholder():
         # (here inside a JSON string), not two structural closes; splitting
         # it would leave an unmatched "}" for LangChain.
         ('{"a": "}}"}', {}, '{"a": "}"}'),
+        # The same escaped pair inside a string of a nested JSON object:
+        # two JSON objects are open, but the pair is inside quotes, so it
+        # must not be split into two structural closes.
+        ('{"a": {"b": "}}"}, "c": 1}', {}, '{"a": {"b": "}"}, "c": 1}'),
+        # An escaped quote inside the string does not end it, so the pair
+        # after it is still an escaped brace.
+        (
+            '{"a": {"b": "q\\"}}"}, "c": {{v}}}',
+            {"v": "1"},
+            '{"a": {"b": "q\\"}"}, "c": 1}',
+        ),
+        # A variable after the nested object still resolves.
+        ('{"a": {"b": "}}"}, "c": {{v}}}', {"v": "1"}, '{"a": {"b": "}"}, "c": 1}'),
     ],
 )
 def test_langchain_prompt_nested_plain_json_braces(
