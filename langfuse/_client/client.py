@@ -2126,9 +2126,15 @@ class Langfuse:
             timestamp = timestamp.replace(tzinfo=timezone.utc)
 
         try:
-            # The model turned bools and ints into floats (True -> 1.0); keep that.
-            if isinstance(value, (bool, int)):
-                value = float(value)
+            # Coerce non-str numeric values (bool, int, numpy scalars, Decimal, etc.)
+            # to plain float, matching pre-#2006 CreateScoreRequest behavior.
+            if type(value) is not float and not isinstance(
+                value, (str, bytes, bytearray)
+            ):
+                try:
+                    value = float(value)
+                except (TypeError, ValueError):
+                    pass
 
             score = {
                 "id": score_id,
