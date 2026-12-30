@@ -4277,6 +4277,14 @@ class Langfuse:
         cache_key = PromptCache.generate_cache_key(name, version=version, label=label)
         langfuse_logger.debug("Fetching prompt '%s' from server (async)...", cache_key)
 
+        # A prompt update can invalidate the cache while this fetch is in flight.
+        # The response may then be outdated and must not change the cache.
+        generation = (
+            self._resources.prompt_cache.get_generation(name)
+            if self._resources is not None
+            else None
+        )
+
         try:
             request_options: RequestOptions = {"max_retries": 0}
             if fetch_timeout_seconds is not None:
@@ -4298,8 +4306,14 @@ class Langfuse:
             else:
                 prompt = TextPromptClient(prompt_response)
 
-            if self._resources is not None:
-                self._resources.prompt_cache.set(cache_key, prompt, ttl_seconds)
+            if self._resources is not None and generation is not None:
+                self._resources.prompt_cache.set_if_current(
+                    cache_key,
+                    prompt,
+                    ttl_seconds,
+                    prompt_name=name,
+                    generation=generation,
+                )
 
             return prompt
 
@@ -4307,8 +4321,10 @@ class Langfuse:
             langfuse_logger.warning(
                 "Prompt '%s' not found, evicting from cache.", cache_key
             )
-            if self._resources is not None:
-                self._resources.prompt_cache.delete(cache_key)
+            if self._resources is not None and generation is not None:
+                self._resources.prompt_cache.delete_if_current(
+                    cache_key, prompt_name=name, generation=generation
+                )
             raise not_found_error
 
         except Exception as e:

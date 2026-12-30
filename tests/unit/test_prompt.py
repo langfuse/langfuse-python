@@ -1264,3 +1264,131 @@ async def test_aget_prompt_does_not_retry_not_found_and_evicts_cache(
     assert len(requests) == 1
     assert async_sleeps == []
     assert langfuse._resources.prompt_cache.get(cache_key) is None
+
+
+class _AsyncHeldPromptApi:
+    """Async prompt API whose next read takes its response now but returns it on release."""
+
+    def __init__(self, langfuse: Langfuse, name: str) -> None:
+        self.name = name
+        self.version = 1
+        self.missing = False
+        self.hold_next = False
+        self.held = asyncio.Event()
+        self.release = asyncio.Event()
+        self.call_count = 0
+        langfuse.async_api = Mock()
+        langfuse.async_api.prompts.get = self._get
+
+    async def _get(self, *_args: object, **_kwargs: object) -> Prompt_Text:
+        self.call_count += 1
+        missing = self.missing
+        prompt = Prompt_Text(
+            name=self.name,
+            version=self.version,
+            prompt=f"v{self.version}",
+            labels=["production"],
+            type="text",
+            config={},
+            tags=[],
+        )
+
+        if self.hold_next:
+            self.hold_next = False
+            self.held.set()
+            await asyncio.wait_for(self.release.wait(), 5)
+
+        if missing:
+            raise NotFoundError({"message": "Prompt not found"})
+
+        return prompt
+
+
+@pytest.mark.asyncio
+@publish_v2
+@pytest.mark.parametrize("read_before_release", [True, False])
+async def test_late_async_first_fetch_does_not_restore_invalidated_prompt(
+    langfuse: Langfuse, publish, read_before_release: bool
+) -> None:
+    api = _AsyncHeldPromptApi(langfuse, "late_async_first_fetch")
+    api.hold_next = True
+    reader = asyncio.create_task(langfuse.aget_prompt(api.name))
+    await asyncio.wait_for(api.held.wait(), 5)
+
+    publish(langfuse, api)
+    if read_before_release:
+        assert (await langfuse.aget_prompt(api.name)).version == 2
+
+    api.release.set()
+    late_result = await asyncio.wait_for(reader, 5)
+
+    # The caller that was already waiting still gets the response it asked for.
+    assert late_result.version == 1
+    assert (await langfuse.aget_prompt(api.name)).version == 2
+
+
+@pytest.mark.asyncio
+@publish_v2
+@patch.object(PromptCacheItem, "get_epoch_seconds")
+async def test_late_async_background_refresh_does_not_restore_invalidated_prompt(
+    mock_time, langfuse: Langfuse, publish
+) -> None:
+    mock_time.return_value = 0
+    api = _HeldPromptApi(langfuse, "late_async_background_refresh")
+    async_api = _AsyncHeldPromptApi(langfuse, api.name)
+    assert (await langfuse.aget_prompt(api.name)).version == 1
+
+    # aget_prompt refreshes stale prompts on the cache worker with the sync API.
+    mock_time.return_value = DEFAULT_PROMPT_CACHE_TTL_SECONDS + 1
+    api.hold_next = True
+    assert (await langfuse.aget_prompt(api.name)).version == 1
+    assert api.held.wait(5)
+
+    publish(langfuse, api)
+    async_api.version = api.version
+    assert (await langfuse.aget_prompt(api.name)).version == 2
+
+    api.release.set()
+    wait_for_prompt_refresh(langfuse)
+
+    assert (await langfuse.aget_prompt(api.name)).version == 2
+
+
+@pytest.mark.asyncio
+async def test_late_async_not_found_does_not_evict_prompt_created_during_fetch(
+    langfuse: Langfuse,
+) -> None:
+    api = _AsyncHeldPromptApi(langfuse, "late_async_not_found")
+    api.missing = True
+    api.hold_next = True
+    reader = asyncio.create_task(langfuse.aget_prompt(api.name))
+    await asyncio.wait_for(api.held.wait(), 5)
+
+    api.missing = False
+    _publish_v2_with_create(langfuse, api)
+    assert (await langfuse.aget_prompt(api.name)).version == 2
+    calls_before_release = api.call_count
+
+    api.release.set()
+    with pytest.raises(NotFoundError):
+        await asyncio.wait_for(reader, 5)
+
+    assert (await langfuse.aget_prompt(api.name)).version == 2
+    assert api.call_count == calls_before_release
+
+
+@pytest.mark.asyncio
+async def test_async_fetch_is_cached_when_another_prompt_is_invalidated(
+    langfuse: Langfuse,
+) -> None:
+    api = _AsyncHeldPromptApi(langfuse, "async_unrelated")
+    api.hold_next = True
+    reader = asyncio.create_task(langfuse.aget_prompt(api.name))
+    await asyncio.wait_for(api.held.wait(), 5)
+
+    langfuse.update_prompt(name="other", version=2, new_labels=["production"])
+    api.release.set()
+    await asyncio.wait_for(reader, 5)
+
+    assert (await langfuse.aget_prompt(api.name)).version == 1
+    assert api.call_count == 1
