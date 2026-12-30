@@ -521,6 +521,11 @@ class Langfuse:
         ones. To resume later, save `page.meta.cursor` after processing a page and
         pass it back as `cursor` with the same other arguments.
 
+        A cursor cycle raises `RuntimeError` before the offending page is
+        yielded. Up to three consecutive empty pages may repeat the current
+        cursor to allow a slow scan to make progress. The iterator remembers
+        one cursor per distinct page position for the duration of the scan.
+
         Args:
             limit: Rows per request, at most 1000.
             cursor: Cursor to resume from.
@@ -618,6 +623,8 @@ class Langfuse:
         request_options: Optional[RequestOptions] = None,
     ) -> AsyncIterator[ObservationsV2Response]:
         """Async version of `iter_observation_pages`, using `async_api`.
+
+        The same cursor checks apply, including `RuntimeError` on a cycle.
 
         Example:
             ```python
@@ -3350,6 +3357,11 @@ class Langfuse:
 
         Items are read from `GET /api/public/v2/observations` with cursor pagination,
         newest first (by start time).
+
+        Cursor cycles are handled like fetch failures. The affected page is
+        not evaluated and the resume token points to its original request.
+        As in `iter_observation_pages`, up to three consecutive empty pages
+        may repeat the current cursor.
 
         Args:
             mapper: Function that transforms an `ObservationV2` into evaluator inputs.

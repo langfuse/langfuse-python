@@ -118,6 +118,74 @@ def test_follows_cursor_through_empty_and_short_pages(mode: str) -> None:
 
 
 @MODES
+@pytest.mark.parametrize("ids_on_page", ["", "c"])
+def test_cursor_cycle_stops_before_yielding_the_unsafe_page(
+    mode: str, ids_on_page: str
+) -> None:
+    observations = scripted(
+        mode,
+        page("a", "c1"),
+        page("b", "c2"),
+        page(ids_on_page, "private-start"),
+        AssertionError("must not follow the cursor back to the first request"),
+    )
+
+    pages, error = collect(mode, observations, cursor="private-start")
+
+    assert isinstance(error, RuntimeError)
+    assert "cursor" in str(error)
+    assert "private-start" not in str(error)
+    assert ids(pages) == ["a", "b"]
+    assert [c["cursor"] for c in observations.calls] == ["private-start", "c1", "c2"]
+    assert pages[-1].meta.cursor == "c2"
+
+
+@MODES
+def test_nonempty_page_must_advance_even_at_max_items(mode: str) -> None:
+    observations = scripted(mode, page("a", "start"))
+
+    pages, error = collect(mode, observations, cursor="start", max_items=1)
+
+    assert isinstance(error, RuntimeError)
+    assert pages == []
+    assert len(observations.calls) == 1
+
+
+@MODES
+def test_empty_pages_can_pause_then_advance_again(mode: str) -> None:
+    observations = scripted(
+        mode,
+        page("a", "c1"),
+        *[page("", "c1") for _ in range(3)],
+        page("", "c2"),
+        *[page("", "c2") for _ in range(3)],
+        page("b"),
+    )
+
+    pages, error = collect(mode, observations, max_items=2)
+
+    assert error is None
+    assert ids(pages) == ["a", "b"]
+    assert len(pages) == 9
+    assert [c["limit"] for c in observations.calls] == [2] + [1] * 8
+
+
+@MODES
+def test_empty_pages_cannot_stall_a_bounded_scan_forever(mode: str) -> None:
+    observations = scripted(
+        mode,
+        *[page("", "same") for _ in range(4)],
+        AssertionError("an empty page never uses up max_items"),
+    )
+
+    pages, error = collect(mode, observations, cursor="same", max_items=1)
+
+    assert isinstance(error, RuntimeError)
+    assert len(pages) == 3
+    assert len(observations.calls) == 4
+
+
+@MODES
 def test_sends_per_request_timeout_and_keeps_caller_options(mode: str) -> None:
     observations = scripted(mode, page("a", "c1"), page("b"))
     collect(mode, observations, request_options={"max_retries": 0})

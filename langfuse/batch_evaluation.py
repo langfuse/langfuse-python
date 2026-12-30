@@ -23,6 +23,7 @@ from typing import (
     Union,
 )
 
+from langfuse._client.pagination import ObservationCursorGuard
 from langfuse.api import ObservationV2
 from langfuse.experiment import Evaluation, EvaluatorFunction
 from langfuse.logger import langfuse_logger as logger
@@ -904,6 +905,7 @@ class BatchEvaluationRunner:
         semaphore = asyncio.Semaphore(max_concurrency)
 
         cursor: Optional[str] = resume_from.cursor if resume_from else None
+        guard = ObservationCursorGuard(cursor)
         has_more = True
         last_item_timestamp = (
             resume_from.last_processed_timestamp if resume_from else ""
@@ -966,6 +968,9 @@ class BatchEvaluationRunner:
                     max_retries=max_retries,
                     fields=fields,
                 )
+                # Keep the current checkpoint on a cycle. Retrying the rejected
+                # page must not repeat any mapper, evaluator or score writes.
+                guard.check(next_cursor, empty=not items)
             except Exception as e:
                 logger.error("Failed to fetch batch: %s", e)
 
@@ -1059,7 +1064,7 @@ class BatchEvaluationRunner:
             # The API can return short or empty pages before the end; only a
             # missing cursor marks the end.
             cursor = next_cursor
-            if cursor is None:
+            if not cursor:
                 has_more = False
                 break
 
