@@ -134,11 +134,15 @@ class LangfuseResourceManager:
         otel_compression: Optional[Literal["gzip", "none"]] = None,
         skills: Optional[SkillsConfig] = None,
     ) -> "LangfuseResourceManager":
-        if public_key in cls._instances:
-            return cls._instances[public_key]
+        existing = cls._instances.get(public_key)
+        if existing is not None and not existing._shutdown:
+            return existing
 
         with cls._lock:
-            if public_key not in cls._instances:
+            existing = cls._instances.get(public_key)
+            if existing is not None:
+                existing._restart_after_shutdown()
+            else:
                 instance = super(LangfuseResourceManager, cls).__new__(cls)
 
                 # Initialize tracer (will be noop until init instance)
@@ -211,6 +215,9 @@ class LangfuseResourceManager:
         self.mask_otel_spans = mask_otel_spans
         self.environment = environment
         self._shutdown = False
+        # Reentrant because a signal handler may call shutdown() during shutdown().
+        self._shutdown_lock = threading.RLock()
+        self._consumers_stopped = False
 
         # Store additional client settings for get_client() to use
         self.timeout = timeout
@@ -415,6 +422,7 @@ class LangfuseResourceManager:
         # the lock is class-level state needed by the child (e.g. to create a new client)
         # even if this particular instance was already shut down.
         LangfuseResourceManager._lock = threading.RLock()
+        self._shutdown_lock = threading.RLock()
 
         if self._shutdown:
             return
@@ -616,13 +624,55 @@ class LangfuseResourceManager:
         langfuse_logger.debug("Successfully flushed media upload queue")
 
     def shutdown(self) -> None:
-        self._shutdown = True
+        with self._shutdown_lock:
+            self._shutdown = True
+            self._consumers_stopped = False
 
-        # Unregister the atexit handler first
-        atexit.unregister(self.shutdown)
+            # Unregister the atexit handler first
+            atexit.unregister(self.shutdown)
 
-        self.flush()
-        self._stop_and_join_consumer_threads()
+            self.flush()
+
+            # Exporting spans queues their media, so stop accepting media only after
+            # the flush, then wait for what other threads queued in the meantime.
+            self._media_manager.close()
+            self._media_upload_queue.join()
+
+            self._stop_and_join_consumer_threads()
+            self._consumers_stopped = True
+
+    def _restart_after_shutdown(self) -> None:
+        """Restart the consumer threads for a new client that shares this instance.
+
+        Does nothing unless a shutdown has completed. The tracer provider and span
+        processor keep working after shutdown(), so only the threads are replaced.
+        """
+        if not self._shutdown_lock.acquire(blocking=False):
+            return
+
+        try:
+            if not self._consumers_stopped:
+                return
+
+            self._media_upload_consumers = []
+
+            try:
+                self._init_consumer_threads()
+            except RuntimeError as e:
+                # Python cannot start threads while the interpreter shuts down.
+                langfuse_logger.debug(
+                    "Startup: Could not restart consumer threads. Error: %s", e
+                )
+                self._stop_and_join_consumer_threads()
+
+                return
+
+            self._media_manager.reopen()
+            self._shutdown = False
+            self._consumers_stopped = False
+            atexit.register(self.shutdown)
+        finally:
+            self._shutdown_lock.release()
 
 
 def _init_tracer_provider(
