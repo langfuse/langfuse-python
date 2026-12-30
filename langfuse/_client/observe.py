@@ -636,7 +636,7 @@ class _ContextPreservedSyncGeneratorWrapper:
 
         try:
             self.context.run(self.generator.close)
-        except (Exception, asyncio.CancelledError) as error:
+        except BaseException as error:
             self._finalize_with_error(error)
             raise
         else:

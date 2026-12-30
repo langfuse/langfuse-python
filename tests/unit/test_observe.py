@@ -601,6 +601,42 @@ def test_sync_generator_wrapper_close_preserves_context() -> None:
     assert span.ended == 1
 
 
+@pytest.mark.parametrize("error_type", [KeyboardInterrupt, SystemExit])
+def test_sync_generator_wrapper_close_records_cleanup_exit(
+    error_type: type[BaseException],
+) -> None:
+    cleanup_error = error_type("cleanup failed")
+
+    def generator() -> Generator[str, None, None]:
+        try:
+            yield "item_0"
+        finally:
+            raise cleanup_error
+
+    span = SpanRecorder()
+    wrapper = _ContextPreservedSyncGeneratorWrapper(
+        generator(),
+        contextvars.copy_context(),
+        cast(Any, span),
+        False,
+        None,
+    )
+
+    def outer() -> Generator[str, None, None]:
+        yield from wrapper
+
+    enclosing = outer()
+    assert next(enclosing) == "item_0"
+
+    # Closing the enclosing generator delegates to wrapper.close().
+    with pytest.raises(error_type) as caught:
+        enclosing.close()
+
+    assert caught.value is cleanup_error
+    assert span.ended == 1
+    assert span.updates == [{"level": "ERROR", "status_message": "cleanup failed"}]
+
+
 def test_sync_generator_wrapper_del_ends_span_when_abandoned() -> None:
     def generator() -> Generator[str, None, None]:
         yield "item_0"
