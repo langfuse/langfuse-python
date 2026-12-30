@@ -9,7 +9,7 @@ from unittest.mock import Mock
 
 import httpx
 import pytest
-from opentelemetry.sdk.trace import ReadableSpan
+from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
 
 from langfuse import Langfuse
@@ -512,27 +512,45 @@ def test_flush_returns_after_repeated_shutdown(concurrent):
     assert not hung
 
 
-@pytest.mark.parametrize("new_client", [True, False], ids=["new_client", "old_client"])
-def test_flush_returns_for_media_and_scores_after_shutdown(new_client):
+@pytest.mark.parametrize("created", ["after_shutdown", "during_shutdown", None])
+def test_flush_returns_for_media_and_scores_after_shutdown(created):
     """A new client with the same public key delivers data; the old one drops it."""
     requested_paths = []
+    new_clients = []
 
     def respond(request: httpx.Request) -> httpx.Response:
         requested_paths.append(request.url.path)
         # A null uploadUrl tells the SDK that the media already exists.
         return httpx.Response(200, json={"mediaId": "media", "uploadUrl": None})
 
+    def create_client() -> None:
+        new_clients.append(Langfuse(**settings))
+
+    class ExporterThatCreatesClient(NoOpSpanExporter):
+        def export(self, spans: Sequence[ReadableSpan]) -> SpanExportResult:
+            if created == "during_shutdown" and not new_clients:
+                thread = threading.Thread(target=create_client)
+                thread.start()
+                thread.join(timeout=5)
+
+            return SpanExportResult.SUCCESS
+
     settings = {
         "public_key": "pk-use-after-shutdown",
         "secret_key": "sk-use-after-shutdown",
-        "span_exporter": NoOpSpanExporter(),
+        "span_exporter": ExporterThatCreatesClient(),
         "httpx_client": httpx.Client(transport=httpx.MockTransport(respond)),
+        # The global provider may have a sampler from another test.
+        "tracer_provider": TracerProvider(),
     }
     client = Langfuse(**settings)
+    client.start_observation(name="exported-during-shutdown").end()
     client.shutdown()
 
-    if new_client:
-        client = Langfuse(**settings)
+    if created == "after_shutdown":
+        create_client()
+    if created is not None:
+        client = new_clients[0]
 
     client.create_score(name="quality", value=1.0, trace_id="a" * 32)
     client.start_observation(
@@ -551,5 +569,5 @@ def test_flush_returns_for_media_and_scores_after_shutdown(new_client):
 
     assert not hung
     assert sorted(requested_paths) == (
-        ["/api/public/media", "/api/public/scores"] if new_client else []
+        [] if created is None else ["/api/public/media", "/api/public/scores"]
     )

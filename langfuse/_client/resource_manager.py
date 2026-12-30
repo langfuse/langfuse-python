@@ -218,6 +218,7 @@ class LangfuseResourceManager:
         # Reentrant because a signal handler may call shutdown() during shutdown().
         self._shutdown_lock = threading.RLock()
         self._consumers_stopped = False
+        self._restart_requested = False
 
         # Store additional client settings for get_client() to use
         self.timeout = timeout
@@ -641,19 +642,35 @@ class LangfuseResourceManager:
             self._stop_and_join_consumer_threads()
             self._consumers_stopped = True
 
+        # A new client was created while this shutdown was running.
+        if self._restart_requested:
+            self._restart_after_shutdown()
+
     def _restart_after_shutdown(self) -> None:
         """Restart the consumer threads for a new client that shares this instance.
 
-        Does nothing unless a shutdown has completed. The tracer provider and span
-        processor keep working after shutdown(), so only the threads are replaced.
+        If a shutdown is still running, it restarts the threads when it is done.
+        Waiting for it here could deadlock, since callers hold the class-level lock.
+        The tracer provider and span processor keep working after shutdown(), so only
+        the threads are replaced.
         """
+        if not self._shutdown:
+            return
+
+        # Set before trying the lock, so a shutdown that holds it sees the request.
+        self._restart_requested = True
+
         if not self._shutdown_lock.acquire(blocking=False):
             return
 
         try:
             if not self._consumers_stopped:
+                # Either this thread is running the shutdown and restarts the threads
+                # later, or another new client has already restarted them.
+                self._restart_requested = self._shutdown
                 return
 
+            self._restart_requested = False
             self._media_upload_consumers = []
 
             try:
