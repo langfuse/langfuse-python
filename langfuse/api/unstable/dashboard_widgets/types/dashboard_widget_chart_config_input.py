@@ -6,8 +6,10 @@ import pydantic
 import typing_extensions
 from ....core.pydantic_utilities import UniversalBaseModel
 from ....core.serialization import FieldMetadata
+from .dashboard_widget_chart_threshold import DashboardWidgetChartThreshold
 from .dashboard_widget_chart_type import DashboardWidgetChartType
 from .dashboard_widget_default_sort import DashboardWidgetDefaultSort
+from .dashboard_widget_y_scale import DashboardWidgetYScale
 
 
 class DashboardWidgetChartConfigInput(UniversalBaseModel):
@@ -22,6 +24,10 @@ class DashboardWidgetChartConfigInput(UniversalBaseModel):
     bins: typing.Optional[int] = None
     default_sort: typing_extensions.Annotated[
         typing.Optional[DashboardWidgetDefaultSort], FieldMetadata(alias="defaultSort")
+    ] = None
+    thresholds: typing.Optional[typing.List[DashboardWidgetChartThreshold]] = None
+    y_scale: typing_extensions.Annotated[
+        typing.Optional[DashboardWidgetYScale], FieldMetadata(alias="yScale")
     ] = None
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(

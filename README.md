@@ -54,10 +54,15 @@ with langfuse.start_as_current_observation(as_type="span", name="process-request
 langfuse.flush()
 ```
 
+## AI Gateway
+
+The [Langfuse AI Gateway](https://langfuse.com/docs/gateway/overview) is a separate part of Langfuse that holds your provider keys, enforces budgets, rate limits, and model access, and logs every call as a trace. You use it by pointing your existing provider SDK or coding agent at the gateway, see [Send your first request](https://langfuse.com/docs/gateway/get-started/first-request).
+
 ## Docs
 
 - SDK guide: https://langfuse.com/docs/observability/sdk/overview
 - Full documentation: https://langfuse.com/docs
+- AI Gateway: https://langfuse.com/docs/gateway/overview
 - Machine-readable docs index (for AI agents): https://langfuse.com/llms.txt
 - API reference of this package: https://python.reference.langfuse.com
 - REST API reference (Observations API v2, Metrics API v2, Scores API v3): https://api.reference.langfuse.com
