@@ -1068,6 +1068,35 @@ def _finalize_stream_response(
         generation.end()
 
 
+def _stream_completion_start_time(
+    resource: OpenAiDefinition, chunk: Any
+) -> Optional[datetime]:
+    # Chat streams can send an empty choices list or just the assistant role
+    # before the model emits any output. Neither is a first token.
+    if resource.type == "chat" and resource.object in (
+        "Completions",
+        "AsyncCompletions",
+    ):
+        for choice in _get_attr_or_item(chunk, "choices") or []:
+            delta = _get_attr_or_item(choice, "delta")
+            if any(
+                _get_attr_or_item(delta, field)
+                for field in (
+                    "content",
+                    "refusal",
+                    "tool_calls",
+                    "function_call",
+                    "audio",
+                    "reasoning",
+                    "reasoning_content",
+                )
+            ):
+                return _get_timestamp()
+        return None
+
+    return _get_timestamp()
+
+
 def _instrument_openai_stream(
     *,
     resource: OpenAiDefinition,
@@ -1112,7 +1141,9 @@ def _instrument_openai_stream(
                 items.append(item)
 
                 if completion_start_time is None:
-                    completion_start_time = _get_timestamp()
+                    completion_start_time = _stream_completion_start_time(
+                        resource, item
+                    )
 
                 yield item
         finally:
@@ -1174,7 +1205,9 @@ def _instrument_openai_async_stream(
                 items.append(item)
 
                 if completion_start_time is None:
-                    completion_start_time = _get_timestamp()
+                    completion_start_time = _stream_completion_start_time(
+                        resource, item
+                    )
 
                 yield item
         finally:
@@ -1474,7 +1507,9 @@ class LangfuseResponseGeneratorSync:
                 self.items.append(i)
 
                 if self.completion_start_time is None:
-                    self.completion_start_time = _get_timestamp()
+                    self.completion_start_time = _stream_completion_start_time(
+                        self.resource, i
+                    )
 
                 yield i
         finally:
@@ -1486,7 +1521,9 @@ class LangfuseResponseGeneratorSync:
             self.items.append(item)
 
             if self.completion_start_time is None:
-                self.completion_start_time = _get_timestamp()
+                self.completion_start_time = _stream_completion_start_time(
+                    self.resource, item
+                )
 
             return item
 
@@ -1548,7 +1585,9 @@ class LangfuseResponseGeneratorAsync:
                 self.items.append(i)
 
                 if self.completion_start_time is None:
-                    self.completion_start_time = _get_timestamp()
+                    self.completion_start_time = _stream_completion_start_time(
+                        self.resource, i
+                    )
 
                 yield i
         finally:
@@ -1560,7 +1599,9 @@ class LangfuseResponseGeneratorAsync:
             self.items.append(item)
 
             if self.completion_start_time is None:
-                self.completion_start_time = _get_timestamp()
+                self.completion_start_time = _stream_completion_start_time(
+                    self.resource, item
+                )
 
             return item
 

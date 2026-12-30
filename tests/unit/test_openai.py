@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import json
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -919,6 +920,96 @@ async def test_openai_async_stream_break_still_finalizes_generation(
         span.attributes[LangfuseOtelSpanAttributes.OBSERVATION_COMPLETION_START_TIME]
         is not None
     )
+
+
+def _chat_prelude():
+    return [
+        SimpleNamespace(choices=[]),
+        SimpleNamespace(
+            choices=[
+                SimpleNamespace(delta=SimpleNamespace(role="assistant", content=""))
+            ]
+        ),
+    ]
+
+
+def test_chat_first_token_excludes_metadata_chunks(
+    langfuse_memory_client, get_span, json_attr
+):
+    client = lf_openai.OpenAI(api_key="test")
+    chunks = _chat_prelude() + _make_chat_stream_chunks()
+    raw = DummyOpenAIStream(chunks, DummySyncResponse())
+    with patch.object(client.chat.completions, "_post", return_value=raw):
+        stream = client.chat.completions.create(
+            name="chat-first-token",
+            model="gpt-4o-mini",
+            messages=[{"role": "user", "content": "1+1?"}],
+            stream=True,
+        )
+
+    with patch.object(lf_openai_module, "_get_timestamp") as clock:
+        clock.return_value = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        assert next(stream) is chunks[0]
+        assert next(stream) is chunks[1]
+        clock.return_value = datetime(2026, 1, 1, 0, 0, 2, tzinfo=timezone.utc)
+        assert list(stream) == chunks[2:]
+        clock.assert_called_once()
+
+    langfuse_memory_client.flush()
+    span = get_span("chat-first-token")
+    assert span.attributes[LangfuseOtelSpanAttributes.OBSERVATION_OUTPUT] == "2"
+    assert (
+        json_attr(span, LangfuseOtelSpanAttributes.OBSERVATION_COMPLETION_START_TIME)
+        == "2026-01-01T00:00:02Z"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("native", [True, False])
+async def test_async_metadata_only_chat_has_no_first_token(native):
+    chunks = _chat_prelude()
+    raw = DummyOpenAIAsyncStream(chunks, DummyAsyncResponse())
+    generation = DummyGeneration()
+    stream = lf_openai_module._instrument_openai_async_stream(
+        resource=SimpleNamespace(object="AsyncCompletions", type="chat"),
+        response=raw if native else raw._iterator,
+        generation=generation,
+    )
+    with patch.object(generation, "update") as update:
+        assert await anext(stream) is chunks[0]
+        assert [item async for item in stream] == chunks[1:]
+        assert update.call_args.kwargs["completion_start_time"] is None
+    assert generation.end_calls == 1
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        {"content": " "},
+        {"tool_calls": [{"index": 0, "function": {"name": "lookup"}}]},
+        {"function_call": {"name": "lookup"}},
+        {"refusal": "No"},
+        {"audio": {"data": "AAAA"}},
+        {"reasoning_content": "Step 1"},
+    ],
+)
+def test_fallback_chat_starts_on_first_output_in_any_choice(output):
+    prelude = _chat_prelude()
+    chunk = SimpleNamespace(
+        choices=[
+            SimpleNamespace(delta=None),
+            SimpleNamespace(delta=SimpleNamespace(**output)),
+        ]
+    )
+    stream = lf_openai_module.LangfuseResponseGeneratorSync(
+        resource=SimpleNamespace(type="chat", object="Completions"),
+        response=iter([*prelude, chunk]),
+        generation=DummyGeneration(),
+    )
+    assert next(stream) is prelude[0]
+    assert stream.completion_start_time is None
+    assert list(stream) == [prelude[1], chunk]
+    assert stream.completion_start_time is not None
 
 
 def test_fallback_sync_stream_finalizes_once():
