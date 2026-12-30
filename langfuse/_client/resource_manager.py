@@ -215,9 +215,10 @@ class LangfuseResourceManager:
         self.mask_otel_spans = mask_otel_spans
         self.environment = environment
         self._shutdown = False
-        # Reentrant because a signal handler may call shutdown() during shutdown().
+        # Guards the shutdown state below. Only held briefly, never while waiting for
+        # data to be delivered. Reentrant because a signal handler may call shutdown().
         self._shutdown_lock = threading.RLock()
-        self._consumers_stopped = False
+        self._running_shutdowns = 0
         self._restart_requested = False
 
         # Store additional client settings for get_client() to use
@@ -424,6 +425,7 @@ class LangfuseResourceManager:
         # even if this particular instance was already shut down.
         LangfuseResourceManager._lock = threading.RLock()
         self._shutdown_lock = threading.RLock()
+        self._running_shutdowns = 0
 
         if self._shutdown:
             return
@@ -627,8 +629,9 @@ class LangfuseResourceManager:
     def shutdown(self) -> None:
         with self._shutdown_lock:
             self._shutdown = True
-            self._consumers_stopped = False
+            self._running_shutdowns += 1
 
+        try:
             # Unregister the atexit handler first
             atexit.unregister(self.shutdown)
 
@@ -640,56 +643,51 @@ class LangfuseResourceManager:
             self._media_upload_queue.join()
 
             self._stop_and_join_consumer_threads()
-            self._consumers_stopped = True
+        finally:
+            with self._shutdown_lock:
+                self._running_shutdowns -= 1
 
-        # A new client was created while this shutdown was running.
-        if self._restart_requested:
-            self._restart_after_shutdown()
+                if self._restart_requested and self._running_shutdowns == 0:
+                    self._restart_consumer_threads()
 
     def _restart_after_shutdown(self) -> None:
-        """Restart the consumer threads for a new client that shares this instance.
+        """Make a shut-down instance usable for a new client that shares it.
 
-        If a shutdown is still running, it restarts the threads when it is done.
-        Waiting for it here could deadlock, since callers hold the class-level lock.
+        If a shutdown is still running, the threads restart once it is done. Waiting
+        for it here could deadlock, since callers hold the class-level lock.
+        """
+        with self._shutdown_lock:
+            if not self._shutdown:
+                return
+
+            if self._running_shutdowns > 0:
+                self._restart_requested = True
+            else:
+                self._restart_consumer_threads()
+
+    def _restart_consumer_threads(self) -> None:
+        """Restart the consumer threads. The caller must hold the shutdown lock.
+
         The tracer provider and span processor keep working after shutdown(), so only
         the threads are replaced.
         """
-        if not self._shutdown:
-            return
-
-        # Set before trying the lock, so a shutdown that holds it sees the request.
-        self._restart_requested = True
-
-        if not self._shutdown_lock.acquire(blocking=False):
-            return
+        self._restart_requested = False
+        self._media_upload_consumers = []
 
         try:
-            if not self._consumers_stopped:
-                # Either this thread is running the shutdown and restarts the threads
-                # later, or another new client has already restarted them.
-                self._restart_requested = self._shutdown
-                return
+            self._init_consumer_threads()
+        except RuntimeError as e:
+            # Python cannot start threads while the interpreter shuts down.
+            langfuse_logger.debug(
+                "Startup: Could not restart consumer threads. Error: %s", e
+            )
+            self._stop_and_join_consumer_threads()
 
-            self._restart_requested = False
-            self._media_upload_consumers = []
+            return
 
-            try:
-                self._init_consumer_threads()
-            except RuntimeError as e:
-                # Python cannot start threads while the interpreter shuts down.
-                langfuse_logger.debug(
-                    "Startup: Could not restart consumer threads. Error: %s", e
-                )
-                self._stop_and_join_consumer_threads()
-
-                return
-
-            self._media_manager.reopen()
-            self._shutdown = False
-            self._consumers_stopped = False
-            atexit.register(self.shutdown)
-        finally:
-            self._shutdown_lock.release()
+        self._media_manager.reopen()
+        self._shutdown = False
+        atexit.register(self.shutdown)
 
 
 def _init_tracer_provider(
