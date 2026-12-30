@@ -11,7 +11,11 @@ from .topic_window import TopicWindow
 
 
 class TopicList(UniversalBaseModel):
-    window: TopicWindow
+    window: typing.Optional[TopicWindow] = pydantic.Field(default=None)
+    """
+    Shared window of the query, or null when matched maps span distinct windows.
+    """
+
     data: typing.List[Topic]
     facets: typing.List[TopicFacetCounts]
     meta: MetaResponse

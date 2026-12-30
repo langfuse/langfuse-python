@@ -12,6 +12,7 @@ from .types.dashboard_widget_dimension import DashboardWidgetDimension
 from .types.dashboard_widget_filter import DashboardWidgetFilter
 from .types.dashboard_widget_list import DashboardWidgetList
 from .types.dashboard_widget_metric import DashboardWidgetMetric
+from .types.dashboard_widget_read import DashboardWidgetRead
 from .types.dashboard_widget_view import DashboardWidgetView
 from .types.delete_dashboard_widget_response import DeleteDashboardWidgetResponse
 
@@ -102,7 +103,7 @@ class DashboardWidgetsClient:
         This endpoint creates the widget only; place it on a dashboard via
         `POST /dashboards/{dashboardId}/placements`.
 
-        Supported views are `observations`, `scores-numeric`, `scores-boolean`, and `scores-categorical`.
+        Supported views are `observations`, `scores-numeric`, `scores-boolean`, `scores-categorical`, and `billable-units`.
         The legacy `traces` view is not supported by this unstable API.
         Widgets are created as v2 internally.
 
@@ -197,7 +198,7 @@ class DashboardWidgetsClient:
 
     def get(
         self, widget_id: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> DashboardWidget:
+    ) -> DashboardWidgetRead:
         """
         Get a dashboard widget by id.
 
@@ -212,7 +213,7 @@ class DashboardWidgetsClient:
 
         Returns
         -------
-        DashboardWidget
+        DashboardWidgetRead
 
         Examples
         --------
@@ -446,7 +447,7 @@ class AsyncDashboardWidgetsClient:
         This endpoint creates the widget only; place it on a dashboard via
         `POST /dashboards/{dashboardId}/placements`.
 
-        Supported views are `observations`, `scores-numeric`, `scores-boolean`, and `scores-categorical`.
+        Supported views are `observations`, `scores-numeric`, `scores-boolean`, `scores-categorical`, and `billable-units`.
         The legacy `traces` view is not supported by this unstable API.
         Widgets are created as v2 internally.
 
@@ -549,7 +550,7 @@ class AsyncDashboardWidgetsClient:
 
     async def get(
         self, widget_id: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> DashboardWidget:
+    ) -> DashboardWidgetRead:
         """
         Get a dashboard widget by id.
 
@@ -564,7 +565,7 @@ class AsyncDashboardWidgetsClient:
 
         Returns
         -------
-        DashboardWidget
+        DashboardWidgetRead
 
         Examples
         --------

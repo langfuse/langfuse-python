@@ -12,6 +12,7 @@ if typing.TYPE_CHECKING:
         AnnotationQueuesClient,
         AsyncAnnotationQueuesClient,
     )
+    from .audit_log_export.client import AsyncAuditLogExportClient, AuditLogExportClient
     from .blob_storage_integrations.client import (
         AsyncBlobStorageIntegrationsClient,
         BlobStorageIntegrationsClient,
@@ -33,6 +34,10 @@ if typing.TYPE_CHECKING:
     from .models.client import AsyncModelsClient, ModelsClient
     from .observations.client import AsyncObservationsClient, ObservationsClient
     from .opentelemetry.client import AsyncOpentelemetryClient, OpentelemetryClient
+    from .organization_models.client import (
+        AsyncOrganizationModelsClient,
+        OrganizationModelsClient,
+    )
     from .organizations.client import AsyncOrganizationsClient, OrganizationsClient
     from .projects.client import AsyncProjectsClient, ProjectsClient
     from .prompt_version.client import AsyncPromptVersionClient, PromptVersionClient
@@ -124,6 +129,7 @@ class LangfuseAPI:
             timeout=_defaulted_timeout,
         )
         self._annotation_queues: typing.Optional[AnnotationQueuesClient] = None
+        self._audit_log_export: typing.Optional[AuditLogExportClient] = None
         self._blob_storage_integrations: typing.Optional[
             BlobStorageIntegrationsClient
         ] = None
@@ -141,6 +147,7 @@ class LangfuseAPI:
         self._models: typing.Optional[ModelsClient] = None
         self._observations: typing.Optional[ObservationsClient] = None
         self._opentelemetry: typing.Optional[OpentelemetryClient] = None
+        self._organization_models: typing.Optional[OrganizationModelsClient] = None
         self._organizations: typing.Optional[OrganizationsClient] = None
         self._projects: typing.Optional[ProjectsClient] = None
         self._prompt_version: typing.Optional[PromptVersionClient] = None
@@ -161,6 +168,16 @@ class LangfuseAPI:
                 client_wrapper=self._client_wrapper
             )
         return self._annotation_queues
+
+    @property
+    def audit_log_export(self):
+        if self._audit_log_export is None:
+            from .audit_log_export.client import AuditLogExportClient  # noqa: E402
+
+            self._audit_log_export = AuditLogExportClient(
+                client_wrapper=self._client_wrapper
+            )
+        return self._audit_log_export
 
     @property
     def blob_storage_integrations(self):
@@ -291,6 +308,16 @@ class LangfuseAPI:
                 client_wrapper=self._client_wrapper
             )
         return self._opentelemetry
+
+    @property
+    def organization_models(self):
+        if self._organization_models is None:
+            from .organization_models.client import OrganizationModelsClient  # noqa: E402
+
+            self._organization_models = OrganizationModelsClient(
+                client_wrapper=self._client_wrapper
+            )
+        return self._organization_models
 
     @property
     def organizations(self):
@@ -458,6 +485,7 @@ class AsyncLangfuseAPI:
             timeout=_defaulted_timeout,
         )
         self._annotation_queues: typing.Optional[AsyncAnnotationQueuesClient] = None
+        self._audit_log_export: typing.Optional[AsyncAuditLogExportClient] = None
         self._blob_storage_integrations: typing.Optional[
             AsyncBlobStorageIntegrationsClient
         ] = None
@@ -475,6 +503,7 @@ class AsyncLangfuseAPI:
         self._models: typing.Optional[AsyncModelsClient] = None
         self._observations: typing.Optional[AsyncObservationsClient] = None
         self._opentelemetry: typing.Optional[AsyncOpentelemetryClient] = None
+        self._organization_models: typing.Optional[AsyncOrganizationModelsClient] = None
         self._organizations: typing.Optional[AsyncOrganizationsClient] = None
         self._projects: typing.Optional[AsyncProjectsClient] = None
         self._prompt_version: typing.Optional[AsyncPromptVersionClient] = None
@@ -495,6 +524,16 @@ class AsyncLangfuseAPI:
                 client_wrapper=self._client_wrapper
             )
         return self._annotation_queues
+
+    @property
+    def audit_log_export(self):
+        if self._audit_log_export is None:
+            from .audit_log_export.client import AsyncAuditLogExportClient  # noqa: E402
+
+            self._audit_log_export = AsyncAuditLogExportClient(
+                client_wrapper=self._client_wrapper
+            )
+        return self._audit_log_export
 
     @property
     def blob_storage_integrations(self):
@@ -633,6 +672,16 @@ class AsyncLangfuseAPI:
                 client_wrapper=self._client_wrapper
             )
         return self._opentelemetry
+
+    @property
+    def organization_models(self):
+        if self._organization_models is None:
+            from .organization_models.client import AsyncOrganizationModelsClient  # noqa: E402
+
+            self._organization_models = AsyncOrganizationModelsClient(
+                client_wrapper=self._client_wrapper
+            )
+        return self._organization_models
 
     @property
     def organizations(self):

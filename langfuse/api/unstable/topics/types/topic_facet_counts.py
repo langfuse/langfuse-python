@@ -7,17 +7,20 @@ import typing_extensions
 from ....core.pydantic_utilities import UniversalBaseModel
 from ....core.serialization import FieldMetadata
 from .topic_facet_ref import TopicFacetRef
+from .topic_map_kind import TopicMapKind
 from .topic_status_counts import TopicStatusCounts
+from .topic_window import TopicWindow
 
 
 class TopicFacetCounts(UniversalBaseModel):
     facet: TopicFacetRef
-    rule_id: typing_extensions.Annotated[
-        typing.Optional[str], FieldMetadata(alias="ruleId")
+    map_id: typing_extensions.Annotated[str, FieldMetadata(alias="mapId")]
+    map_kind: typing_extensions.Annotated[TopicMapKind, FieldMetadata(alias="mapKind")]
+    map_name: typing_extensions.Annotated[str, FieldMetadata(alias="mapName")]
+    clustering_run_id: typing_extensions.Annotated[
+        typing.Optional[str], FieldMetadata(alias="clusteringRunId")
     ] = None
-    published_map_id: typing_extensions.Annotated[
-        typing.Optional[str], FieldMetadata(alias="publishedMapId")
-    ] = None
+    window: TopicWindow
     counts: TopicStatusCounts
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(

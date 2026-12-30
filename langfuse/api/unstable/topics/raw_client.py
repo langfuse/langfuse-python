@@ -24,10 +24,12 @@ from ...core.http_response import AsyncHttpResponse, HttpResponse
 from ...core.jsonable_encoder import jsonable_encoder
 from ...core.pydantic_utilities import parse_obj_as
 from ...core.request_options import RequestOptions
+from ...core.serialization import convert_and_respect_annotation_metadata
 from ..errors.errors.access_denied_error import (
     AccessDeniedError as unstable_errors_errors_access_denied_error_AccessDeniedError,
 )
 from ..errors.errors.bad_request_error import BadRequestError
+from ..errors.errors.conflict_error import ConflictError
 from ..errors.errors.internal_server_error import InternalServerError
 from ..errors.errors.method_not_allowed_error import (
     MethodNotAllowedError as unstable_errors_errors_method_not_allowed_error_MethodNotAllowedError,
@@ -40,25 +42,1532 @@ from ..errors.errors.unauthorized_error import (
     UnauthorizedError as unstable_errors_errors_unauthorized_error_UnauthorizedError,
 )
 from ..errors.types.public_api_error import PublicApiError
+from .types.create_topic_map_request import CreateTopicMapRequest
+from .types.delete_topic_map_response import DeleteTopicMapResponse
+from .types.preview_topic_map_response import PreviewTopicMapResponse
+from .types.refresh_topic_map_response import RefreshTopicMapResponse
 from .types.topic_assignment_list import TopicAssignmentList
-from .types.topic_facet import TopicFacet
+from .types.topic_facet_detail import TopicFacetDetail
 from .types.topic_facet_list import TopicFacetList
+from .types.topic_facet_output_config_input import TopicFacetOutputConfigInput
+from .types.topic_facet_output_definition_input import TopicFacetOutputDefinitionInput
+from .types.topic_facet_prompt import TopicFacetPrompt
+from .types.topic_facet_version import TopicFacetVersion
 from .types.topic_list import TopicList
+from .types.topic_map_detail import TopicMapDetail
+from .types.topic_map_filter import TopicMapFilter
+from .types.topic_map_kind import TopicMapKind
+from .types.topic_map_list import TopicMapList
+from .types.topic_request_id import TopicRequestId
 from .types.topic_results_order_by import TopicResultsOrderBy
-from .types.topic_rule import TopicRule
-from .types.topic_rule_list import TopicRuleList
 from .types.topic_summary_list import TopicSummaryList
+from .types.topic_window import TopicWindow
 from .types.topic_with_status import TopicWithStatus
 from .types.topics_order_by import TopicsOrderBy
+
+# this is used as the default value for optional parameters
+OMIT = typing.cast(typing.Any, ...)
 
 
 class RawTopicsClient:
     def __init__(self, *, client_wrapper: SyncClientWrapper):
         self._client_wrapper = client_wrapper
 
+    def list_maps(
+        self,
+        *,
+        kind: typing.Optional[TopicMapKind] = None,
+        name: typing.Optional[str] = None,
+        enabled: typing.Optional[bool] = None,
+        status: typing.Optional[str] = None,
+        filter: typing.Optional[str] = None,
+        page: typing.Optional[int] = None,
+        limit: typing.Optional[int] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> HttpResponse[TopicMapList]:
+        """
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        List the project's topic maps: both continuous live maps (`live_<id>`)
+        and one-off snapshot analyses (`snapshot_<id>`). Each map selects traces
+        with a filter and clusters them across its configured facets.
+
+        Top-level query parameters (`kind`, `name`, `enabled`, `status`) are
+        ANDed with `filter`. `filter` is a JSON array of filter conditions
+        combined with AND. String matching is case-insensitive. Columns: `id`
+        (stringOptions), `kind` (stringOptions), `name` (string,
+        stringOptions), `enabled` (boolean), `status` (stringOptions).
+
+        Parameters
+        ----------
+        kind : typing.Optional[TopicMapKind]
+            Filter by map kind (`live` or `snapshot`).
+
+        name : typing.Optional[str]
+            Filter by map name (case-insensitive).
+
+        enabled : typing.Optional[bool]
+            Filter live maps by whether automatic processing is enabled.
+
+        status : typing.Optional[str]
+            Filter snapshots by execution status (`queued`, `running`, `completed`, `completed_with_errors`, `failed`).
+
+        filter : typing.Optional[str]
+            JSON array of filter conditions, for example `[{"type":"string","column":"name","operator":"contains","value":"support"}]`.
+
+        page : typing.Optional[int]
+            1-based page number. Defaults to `1`.
+
+        limit : typing.Optional[int]
+            Maximum number of items per page. Defaults to `50`, at most `100`.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[TopicMapList]
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            "api/public/unstable/topic-maps",
+            method="GET",
+            params={
+                "kind": kind,
+                "name": name,
+                "enabled": enabled,
+                "status": status,
+                "filter": filter,
+                "page": page,
+                "limit": limit,
+            },
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    TopicMapList,
+                    parse_obj_as(
+                        type_=TopicMapList,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise BadRequestError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise unstable_errors_errors_unauthorized_error_UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise unstable_errors_errors_access_denied_error_AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise unstable_errors_errors_not_found_error_NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise unstable_errors_errors_method_not_allowed_error_MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 429:
+                raise TooManyRequestsError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 500:
+                raise InternalServerError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 400:
+                raise Error(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise commons_errors_unauthorized_error_UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise commons_errors_access_denied_error_AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise commons_errors_method_not_allowed_error_MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise commons_errors_not_found_error_NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(
+                status_code=_response.status_code,
+                headers=dict(_response.headers),
+                body=_response.text,
+            )
+        raise ApiError(
+            status_code=_response.status_code,
+            headers=dict(_response.headers),
+            body=_response_json,
+        )
+
+    def get_map(
+        self,
+        map_id: str,
+        *,
+        refresh_request_id: typing.Optional[TopicRequestId] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> HttpResponse[TopicMapDetail]:
+        """
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Get one topic map by id (`live_<id>` for a live map or `snapshot_<id>` for a snapshot).
+        Use its `revision` for edits or deletion. Live maps also report manual refresh availability.
+        Poll snapshot detail for the latest status, including interrupted jobs reported as `failed`.
+        Requires `topics:read` in the selected project.
+
+        Parameters
+        ----------
+        map_id : str
+
+        refresh_request_id : typing.Optional[TopicRequestId]
+            Report attempts for a manual refresh accepted on this map with the same API key within 24 hours. Unknown requests return 404.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[TopicMapDetail]
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            f"api/public/unstable/topic-maps/{jsonable_encoder(map_id)}",
+            method="GET",
+            params={
+                "refreshRequestId": refresh_request_id,
+            },
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    TopicMapDetail,
+                    parse_obj_as(
+                        type_=TopicMapDetail,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise BadRequestError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise unstable_errors_errors_unauthorized_error_UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise unstable_errors_errors_access_denied_error_AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise unstable_errors_errors_not_found_error_NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise unstable_errors_errors_method_not_allowed_error_MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 429:
+                raise TooManyRequestsError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 500:
+                raise InternalServerError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 400:
+                raise Error(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise commons_errors_unauthorized_error_UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise commons_errors_access_denied_error_AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise commons_errors_method_not_allowed_error_MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise commons_errors_not_found_error_NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(
+                status_code=_response.status_code,
+                headers=dict(_response.headers),
+                body=_response.text,
+            )
+        raise ApiError(
+            status_code=_response.status_code,
+            headers=dict(_response.headers),
+            body=_response_json,
+        )
+
+    def preview_map(
+        self,
+        *,
+        window: TopicWindow,
+        filter: TopicMapFilter,
+        sampling: typing.Optional[float] = OMIT,
+        sample_limit: typing.Optional[int] = OMIT,
+        facets: typing.Optional[typing.Sequence[TopicFacetVersion]] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> HttpResponse[PreviewTopicMapResponse]:
+        """
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Estimate matching and sampled trace counts without saving a map or calling
+        a model. Set `sampleLimit` to return real sampled trace references. Supply
+        saved facet versions to estimate how many sampled traces already have a
+        reusable summary. Totals and coverage are estimates. A preview does not reserve traces
+        or change which traces a map processes. If the query exceeds resource
+        limits, narrow the time window or add filters and retry.
+        Requires `topics:read`, `traces:read` and a configured Topics project.
+
+        Parameters
+        ----------
+        window : TopicWindow
+            Increasing trace time range of at most 7 days.
+
+        filter : TopicMapFilter
+
+        sampling : typing.Optional[float]
+            Fraction of matching traces to sample deterministically, greater than 0 and at most 1. Defaults to 1.
+
+        sample_limit : typing.Optional[int]
+            Maximum number of example trace references (1–10). Requires trace read access. Omit for counts only.
+
+        facets : typing.Optional[typing.Sequence[TopicFacetVersion]]
+            Saved versions of 1–50 distinct facets to check for reusable summaries.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[PreviewTopicMapResponse]
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            "api/public/unstable/topic-map-previews",
+            method="POST",
+            json={
+                "window": convert_and_respect_annotation_metadata(
+                    object_=window, annotation=TopicWindow, direction="write"
+                ),
+                "filter": convert_and_respect_annotation_metadata(
+                    object_=filter, annotation=TopicMapFilter, direction="write"
+                ),
+                "sampling": sampling,
+                "sampleLimit": sample_limit,
+                "facets": convert_and_respect_annotation_metadata(
+                    object_=facets,
+                    annotation=typing.Sequence[TopicFacetVersion],
+                    direction="write",
+                ),
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    PreviewTopicMapResponse,
+                    parse_obj_as(
+                        type_=PreviewTopicMapResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise BadRequestError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise unstable_errors_errors_unauthorized_error_UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise unstable_errors_errors_access_denied_error_AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise unstable_errors_errors_not_found_error_NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise unstable_errors_errors_method_not_allowed_error_MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 409:
+                raise ConflictError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 429:
+                raise TooManyRequestsError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 500:
+                raise InternalServerError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 400:
+                raise Error(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise commons_errors_unauthorized_error_UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise commons_errors_access_denied_error_AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise commons_errors_method_not_allowed_error_MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise commons_errors_not_found_error_NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(
+                status_code=_response.status_code,
+                headers=dict(_response.headers),
+                body=_response.text,
+            )
+        raise ApiError(
+            status_code=_response.status_code,
+            headers=dict(_response.headers),
+            body=_response_json,
+        )
+
+    def create_map(
+        self,
+        *,
+        request: CreateTopicMapRequest,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> HttpResponse[TopicMapDetail]:
+        """
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Create a live map for future traces without backfilling, or a one-off
+        snapshot over a fixed window. Live maps follow the latest facet versions;
+        snapshots pin saved versions and reuse summaries by default. Processing
+        traces and naming topics may incur model charges. Requires Topics setup.
+        Do not mix live and snapshot fields. Requires `topics:read` and `topics:CUD`.
+        A project-wide pause allows snapshots without resuming automatic intake.
+        A provider block rejects snapshots with 409 `conflict`.
+
+        Parameters
+        ----------
+        request : CreateTopicMapRequest
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[TopicMapDetail]
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            "api/public/unstable/topic-maps",
+            method="POST",
+            json=convert_and_respect_annotation_metadata(
+                object_=request, annotation=CreateTopicMapRequest, direction="write"
+            ),
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    TopicMapDetail,
+                    parse_obj_as(
+                        type_=TopicMapDetail,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise BadRequestError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise unstable_errors_errors_unauthorized_error_UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise unstable_errors_errors_access_denied_error_AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise unstable_errors_errors_not_found_error_NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise unstable_errors_errors_method_not_allowed_error_MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 409:
+                raise ConflictError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 429:
+                raise TooManyRequestsError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 500:
+                raise InternalServerError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 400:
+                raise Error(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise commons_errors_unauthorized_error_UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise commons_errors_access_denied_error_AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise commons_errors_method_not_allowed_error_MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise commons_errors_not_found_error_NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(
+                status_code=_response.status_code,
+                headers=dict(_response.headers),
+                body=_response.text,
+            )
+        raise ApiError(
+            status_code=_response.status_code,
+            headers=dict(_response.headers),
+            body=_response_json,
+        )
+
+    def update_map(
+        self,
+        map_id: str,
+        *,
+        if_revision: str,
+        name: typing.Optional[str] = OMIT,
+        filter: typing.Optional[TopicMapFilter] = OMIT,
+        sampling: typing.Optional[float] = OMIT,
+        enabled: typing.Optional[bool] = OMIT,
+        facet_ids: typing.Optional[typing.Sequence[str]] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> HttpResponse[TopicMapDetail]:
+        """
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Update a live map. Omitted fields stay unchanged; supplied lists replace
+        the entire list. Disabling the map retains its results. A stale
+        `ifRevision` returns 409. Snapshots cannot be edited.
+        Requires `topics:read` and `topics:CUD`.
+
+        Parameters
+        ----------
+        map_id : str
+
+        if_revision : str
+
+        name : typing.Optional[str]
+
+        filter : typing.Optional[TopicMapFilter]
+
+        sampling : typing.Optional[float]
+            Fraction of matching traces to process, greater than 0 and at most 1.
+
+        enabled : typing.Optional[bool]
+
+        facet_ids : typing.Optional[typing.Sequence[str]]
+            Complete replacement list of 1–50 distinct saved facet ids.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[TopicMapDetail]
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            f"api/public/unstable/topic-maps/{jsonable_encoder(map_id)}",
+            method="PATCH",
+            json={
+                "ifRevision": if_revision,
+                "name": name,
+                "filter": convert_and_respect_annotation_metadata(
+                    object_=filter, annotation=TopicMapFilter, direction="write"
+                ),
+                "sampling": sampling,
+                "enabled": enabled,
+                "facetIds": facet_ids,
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    TopicMapDetail,
+                    parse_obj_as(
+                        type_=TopicMapDetail,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise BadRequestError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise unstable_errors_errors_unauthorized_error_UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise unstable_errors_errors_access_denied_error_AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise unstable_errors_errors_not_found_error_NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise unstable_errors_errors_method_not_allowed_error_MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 409:
+                raise ConflictError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 429:
+                raise TooManyRequestsError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 500:
+                raise InternalServerError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 400:
+                raise Error(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise commons_errors_unauthorized_error_UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise commons_errors_access_denied_error_AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise commons_errors_method_not_allowed_error_MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise commons_errors_not_found_error_NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(
+                status_code=_response.status_code,
+                headers=dict(_response.headers),
+                body=_response.text,
+            )
+        raise ApiError(
+            status_code=_response.status_code,
+            headers=dict(_response.headers),
+            body=_response_json,
+        )
+
+    def refresh_map(
+        self,
+        map_id: str,
+        *,
+        request_id: TopicRequestId,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> HttpResponse[RefreshTopicMapResponse]:
+        """
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Start a new clustering run for each facet of a live map using existing
+        summaries and embeddings. Naming topics may incur model charges. A 202
+        response means accepted, not published. Poll the map for serving run ids.
+        Returns 409 if busy or 429 during the 15-minute refresh cooldown.
+        Requires `topics:read` and `topics:CUD`. An enabled map may be refreshed
+        while project-wide processing is paused, unless the provider is blocked.
+
+        Parameters
+        ----------
+        map_id : str
+
+        request_id : TopicRequestId
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[RefreshTopicMapResponse]
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            f"api/public/unstable/topic-maps/{jsonable_encoder(map_id)}/refresh",
+            method="POST",
+            json={
+                "requestId": request_id,
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    RefreshTopicMapResponse,
+                    parse_obj_as(
+                        type_=RefreshTopicMapResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise BadRequestError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise unstable_errors_errors_unauthorized_error_UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise unstable_errors_errors_access_denied_error_AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise unstable_errors_errors_not_found_error_NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise unstable_errors_errors_method_not_allowed_error_MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 409:
+                raise ConflictError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 429:
+                raise TooManyRequestsError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 500:
+                raise InternalServerError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 400:
+                raise Error(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise commons_errors_unauthorized_error_UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise commons_errors_access_denied_error_AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise commons_errors_method_not_allowed_error_MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise commons_errors_not_found_error_NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(
+                status_code=_response.status_code,
+                headers=dict(_response.headers),
+                body=_response.text,
+            )
+        raise ApiError(
+            status_code=_response.status_code,
+            headers=dict(_response.headers),
+            body=_response_json,
+        )
+
+    def delete_map(
+        self,
+        map_id: str,
+        *,
+        if_revision: str,
+        confirm: bool,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> HttpResponse[DeleteTopicMapResponse]:
+        """
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Delete a live map or snapshot and its runs. Shared summaries, source
+        traces and past charges are unaffected. Returns 409 if the map is busy,
+        the snapshot queue state cannot be verified, or `ifRevision` is stale.
+        Requires `topics:read` and `topics:CUD`.
+
+        Parameters
+        ----------
+        map_id : str
+
+        if_revision : str
+
+        confirm : bool
+            Explicitly pass `true` to delete the map. The server rejects `false` or an omitted value.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[DeleteTopicMapResponse]
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            f"api/public/unstable/topic-maps/{jsonable_encoder(map_id)}",
+            method="DELETE",
+            json={
+                "ifRevision": if_revision,
+                "confirm": confirm,
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    DeleteTopicMapResponse,
+                    parse_obj_as(
+                        type_=DeleteTopicMapResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise BadRequestError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise unstable_errors_errors_unauthorized_error_UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise unstable_errors_errors_access_denied_error_AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise unstable_errors_errors_not_found_error_NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise unstable_errors_errors_method_not_allowed_error_MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 409:
+                raise ConflictError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 429:
+                raise TooManyRequestsError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 500:
+                raise InternalServerError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 400:
+                raise Error(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise commons_errors_unauthorized_error_UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise commons_errors_access_denied_error_AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise commons_errors_method_not_allowed_error_MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise commons_errors_not_found_error_NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(
+                status_code=_response.status_code,
+                headers=dict(_response.headers),
+                body=_response.text,
+            )
+        raise ApiError(
+            status_code=_response.status_code,
+            headers=dict(_response.headers),
+            body=_response_json,
+        )
+
     def list_facets(
         self,
         *,
+        name: typing.Optional[str] = None,
+        active: typing.Optional[bool] = None,
         filter: typing.Optional[str] = None,
         page: typing.Optional[int] = None,
         limit: typing.Optional[int] = None,
@@ -67,10 +1576,10 @@ class RawTopicsClient:
         """
         Unstable: Topics is in public beta. The shape may change without notice.
 
-        List the project's Topics facets. Only active facets (run by a Topics
-        rule, or all facets if the project has no rule) are returned unless
-        `filter` contains an `active` condition.
+        List the project's Topics facets. Only active facets (included in a
+        live map) are returned unless `active` is passed or `filter` contains an `active` condition.
 
+        Top-level query parameters (`name`, `active`) are ANDed with `filter`.
         `filter` is a JSON array of filter conditions combined with AND.
         String matching is case-insensitive. Columns: `id` (stringOptions),
         `name` (string, stringOptions), `description` (string), `isBuiltIn`
@@ -78,6 +1587,12 @@ class RawTopicsClient:
 
         Parameters
         ----------
+        name : typing.Optional[str]
+            Filter by facet name (case-insensitive).
+
+        active : typing.Optional[bool]
+            Filter by whether the facet is active in at least one live map.
+
         filter : typing.Optional[str]
             JSON array of filter conditions, for example `[{"type":"string","column":"name","operator":"contains","value":"issue"}]`.
 
@@ -98,6 +1613,8 @@ class RawTopicsClient:
             "api/public/unstable/topic-facets",
             method="GET",
             params={
+                "name": name,
+                "active": active,
                 "filter": filter,
                 "page": page,
                 "limit": limit,
@@ -261,11 +1778,13 @@ class RawTopicsClient:
 
     def get_facet(
         self, facet_id: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> HttpResponse[TopicFacet]:
+    ) -> HttpResponse[TopicFacetDetail]:
         """
         Unstable: Topics is in public beta. The shape may change without notice.
 
-        Get one Topics facet by id, including inactive facets.
+        Get one Topics facet by id, including inactive facets. Check `liveMapIds`
+        before editing and pass `revision` as `ifRevision` to update it.
+        Requires `topics:read` in the selected project.
 
         Parameters
         ----------
@@ -276,7 +1795,7 @@ class RawTopicsClient:
 
         Returns
         -------
-        HttpResponse[TopicFacet]
+        HttpResponse[TopicFacetDetail]
         """
         _response = self._client_wrapper.httpx_client.request(
             f"api/public/unstable/topic-facets/{jsonable_encoder(facet_id)}",
@@ -286,9 +1805,9 @@ class RawTopicsClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    TopicFacet,
+                    TopicFacetDetail,
                     parse_obj_as(
-                        type_=TopicFacet,  # type: ignore
+                        type_=TopicFacetDetail,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -438,11 +1957,470 @@ class RawTopicsClient:
             body=_response_json,
         )
 
+    def create_facet(
+        self,
+        *,
+        request_id: TopicRequestId,
+        name: str,
+        prompt: TopicFacetPrompt,
+        description: typing.Optional[str] = OMIT,
+        output_definition: typing.Optional[TopicFacetOutputDefinitionInput] = OMIT,
+        output_config: typing.Optional[TopicFacetOutputConfigInput] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> HttpResponse[TopicFacetDetail]:
+        """
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Create a custom facet without attaching it to a live map or processing traces.
+        To find unattached facets in the list, pass `active=false`.
+        Requires `topics:read` and `topics:CUD` in a configured Topics project.
+
+        Parameters
+        ----------
+        request_id : TopicRequestId
+
+        name : str
+
+        prompt : TopicFacetPrompt
+
+        description : typing.Optional[str]
+            Up to 500 characters. Defaults to an empty string.
+
+        output_definition : typing.Optional[TopicFacetOutputDefinitionInput]
+
+        output_config : typing.Optional[TopicFacetOutputConfigInput]
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[TopicFacetDetail]
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            "api/public/unstable/topic-facets",
+            method="POST",
+            json={
+                "requestId": request_id,
+                "name": name,
+                "description": description,
+                "prompt": prompt,
+                "outputDefinition": convert_and_respect_annotation_metadata(
+                    object_=output_definition,
+                    annotation=typing.Optional[TopicFacetOutputDefinitionInput],
+                    direction="write",
+                ),
+                "outputConfig": convert_and_respect_annotation_metadata(
+                    object_=output_config,
+                    annotation=TopicFacetOutputConfigInput,
+                    direction="write",
+                ),
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    TopicFacetDetail,
+                    parse_obj_as(
+                        type_=TopicFacetDetail,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise BadRequestError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise unstable_errors_errors_unauthorized_error_UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise unstable_errors_errors_access_denied_error_AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise unstable_errors_errors_not_found_error_NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise unstable_errors_errors_method_not_allowed_error_MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 409:
+                raise ConflictError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 429:
+                raise TooManyRequestsError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 500:
+                raise InternalServerError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 400:
+                raise Error(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise commons_errors_unauthorized_error_UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise commons_errors_access_denied_error_AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise commons_errors_method_not_allowed_error_MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise commons_errors_not_found_error_NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(
+                status_code=_response.status_code,
+                headers=dict(_response.headers),
+                body=_response.text,
+            )
+        raise ApiError(
+            status_code=_response.status_code,
+            headers=dict(_response.headers),
+            body=_response_json,
+        )
+
+    def update_facet(
+        self,
+        facet_id: str,
+        *,
+        if_revision: str,
+        prompt: typing.Optional[TopicFacetPrompt] = OMIT,
+        output_definition: typing.Optional[TopicFacetOutputDefinitionInput] = OMIT,
+        output_config: typing.Optional[TopicFacetOutputConfigInput] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> HttpResponse[TopicFacetDetail]:
+        """
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Change a facet's prompt, label definition or output configuration.
+        Prompt and label changes create a new version for future traces on
+        every connected live map, without backfill. Snapshots keep their pinned
+        versions. Clustering and display settings do not create a version.
+        Built-in definitions cannot be edited. A stale `ifRevision` returns 409.
+        Requires `topics:read` and `topics:CUD` in a configured Topics project.
+
+        Parameters
+        ----------
+        facet_id : str
+
+        if_revision : str
+
+        prompt : typing.Optional[TopicFacetPrompt]
+
+        output_definition : typing.Optional[TopicFacetOutputDefinitionInput]
+            Set to an empty object ({}) or null to remove labels. Omit to keep the current definition.
+
+        output_config : typing.Optional[TopicFacetOutputConfigInput]
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[TopicFacetDetail]
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            f"api/public/unstable/topic-facets/{jsonable_encoder(facet_id)}",
+            method="PATCH",
+            json={
+                "ifRevision": if_revision,
+                "prompt": prompt,
+                "outputDefinition": convert_and_respect_annotation_metadata(
+                    object_=output_definition,
+                    annotation=typing.Optional[TopicFacetOutputDefinitionInput],
+                    direction="write",
+                ),
+                "outputConfig": convert_and_respect_annotation_metadata(
+                    object_=output_config,
+                    annotation=TopicFacetOutputConfigInput,
+                    direction="write",
+                ),
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    TopicFacetDetail,
+                    parse_obj_as(
+                        type_=TopicFacetDetail,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise BadRequestError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise unstable_errors_errors_unauthorized_error_UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise unstable_errors_errors_access_denied_error_AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise unstable_errors_errors_not_found_error_NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise unstable_errors_errors_method_not_allowed_error_MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 409:
+                raise ConflictError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 429:
+                raise TooManyRequestsError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 500:
+                raise InternalServerError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 400:
+                raise Error(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise commons_errors_unauthorized_error_UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise commons_errors_access_denied_error_AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise commons_errors_method_not_allowed_error_MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise commons_errors_not_found_error_NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(
+                status_code=_response.status_code,
+                headers=dict(_response.headers),
+                body=_response.text,
+            )
+        raise ApiError(
+            status_code=_response.status_code,
+            headers=dict(_response.headers),
+            body=_response_json,
+        )
+
     def list(
         self,
         *,
         from_timestamp: typing.Optional[dt.datetime] = None,
         to_timestamp: typing.Optional[dt.datetime] = None,
+        map_id: typing.Optional[str] = None,
+        map_name: typing.Optional[str] = None,
+        map_kind: typing.Optional[TopicMapKind] = None,
+        facet_id: typing.Optional[str] = None,
+        facet_name: typing.Optional[str] = None,
         filter: typing.Optional[str] = None,
         order_by: typing.Optional[TopicsOrderBy] = None,
         page: typing.Optional[int] = None,
@@ -452,27 +2430,52 @@ class RawTopicsClient:
         """
         Unstable: Topics is in public beta. The shape may change without notice.
 
-        List the topics of each active facet's live map, with
-        the number of traces currently assigned to each topic in the window.
-        Retired topics are not listed. `facets` holds per-facet trace counts
-        by topic status.
+        List the topics of each matched map's current serving runs, with the
+        number of traces currently assigned to each topic in the window.
+        Retired topics are not listed. `facets` holds per-(map, facet) trace
+        counts by topic status.
 
-        The window applies to the trace start time. It defaults to the last
-        7 days and can span at most 93 days.
+        When no map filter (`mapId`, `mapName`, `mapKind`) is passed, defaults
+        to all live maps only. `mapName` searches both live maps and snapshots
+        and returns results for all matching maps. `mapName` and `mapKind`
+        match at most the newest 100 snapshots; pass `mapId` for older ones.
 
-        `filter` is a JSON array of filter conditions combined with AND.
-        String matching is case-insensitive. Columns: `facetId`
-        (stringOptions), `facetName` (string, stringOptions), `ruleId`
-        (stringOptions), `stableId` (stringOptions), `name` (string, stringOptions).
-        Facet and rule conditions also restrict `facets`.
+        The window applies to the trace start time. It defaults to the last 7
+        days for live maps (at most 30 days) or each snapshot's fixed window
+        when querying snapshots. When matched maps use different windows and
+        no explicit timestamps are passed, top-level `window` is `null` and
+        each entry in `facets` carries its own `window`.
+
+        Top-level query parameters (`mapId`, `mapName`, `mapKind`, `facetId`,
+        `facetName`) are ANDed with `filter`. `filter` is a JSON array of
+        filter conditions combined with AND. String matching is
+        case-insensitive. Columns: `mapId` (stringOptions), `mapKind`
+        (stringOptions), `mapName` (string, stringOptions), `facetId`
+        (stringOptions), `facetName` (string, stringOptions), `stableId`
+        (stringOptions), `name` (string, stringOptions).
 
         Parameters
         ----------
         from_timestamp : typing.Optional[dt.datetime]
-            Start of the window (trace start time, inclusive). Defaults to 7 days before `toTimestamp`.
+            Start of the window (trace start time, inclusive). Defaults to 7 days before `toTimestamp` for live maps, or the snapshot's fixed window.
 
         to_timestamp : typing.Optional[dt.datetime]
-            End of the window (trace start time, exclusive). Defaults to now.
+            End of the window (trace start time, exclusive). Defaults to now for live maps, or the snapshot's fixed window.
+
+        map_id : typing.Optional[str]
+            Scope to a specific topic map (`live_<id>` or `snapshot_<id>`).
+
+        map_name : typing.Optional[str]
+            Scope by map name (case-insensitive). Searches both live maps and snapshots.
+
+        map_kind : typing.Optional[TopicMapKind]
+            Scope by map kind (`live` or `snapshot`).
+
+        facet_id : typing.Optional[str]
+            Filter to a specific facet id.
+
+        facet_name : typing.Optional[str]
+            Filter by facet name (case-insensitive).
 
         filter : typing.Optional[str]
             JSON array of filter conditions, for example `[{"type":"stringOptions","column":"facetName","operator":"any of","value":["Issues"]}]`.
@@ -503,6 +2506,11 @@ class RawTopicsClient:
                 "toTimestamp": serialize_datetime(to_timestamp)
                 if to_timestamp is not None
                 else None,
+                "mapId": map_id,
+                "mapName": map_name,
+                "mapKind": map_kind,
+                "facetId": facet_id,
+                "facetName": facet_name,
                 "filter": filter,
                 "orderBy": order_by,
                 "page": page,
@@ -671,23 +2679,36 @@ class RawTopicsClient:
         *,
         from_timestamp: typing.Optional[dt.datetime] = None,
         to_timestamp: typing.Optional[dt.datetime] = None,
+        map_id: typing.Optional[str] = None,
+        map_name: typing.Optional[str] = None,
+        map_kind: typing.Optional[TopicMapKind] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> HttpResponse[TopicWithStatus]:
         """
         Unstable: Topics is in public beta. The shape may change without notice.
 
-        Get one topic of a facet's current map by its stable id. Retired
-        topics are not found.
+        Get one topic by its stable id. Retired topics are not found. When no
+        map filter is passed, searches live maps first and falls back to
+        snapshots.
 
         Parameters
         ----------
         topic_stable_id : str
 
         from_timestamp : typing.Optional[dt.datetime]
-            Start of the window used for `traceCount`. Defaults to 7 days before `toTimestamp`.
+            Start of the window used for `traceCount`. Defaults to 7 days before `toTimestamp` for live maps, or the snapshot's fixed window.
 
         to_timestamp : typing.Optional[dt.datetime]
-            End of the window used for `traceCount`. Defaults to now.
+            End of the window used for `traceCount`. Defaults to now for live maps, or the snapshot's fixed window.
+
+        map_id : typing.Optional[str]
+            Scope to a specific topic map (`live_<id>` or `snapshot_<id>`).
+
+        map_name : typing.Optional[str]
+            Scope by map name (case-insensitive).
+
+        map_kind : typing.Optional[TopicMapKind]
+            Scope by map kind (`live` or `snapshot`).
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -706,6 +2727,9 @@ class RawTopicsClient:
                 "toTimestamp": serialize_datetime(to_timestamp)
                 if to_timestamp is not None
                 else None,
+                "mapId": map_id,
+                "mapName": map_name,
+                "mapKind": map_kind,
             },
             request_options=request_options,
         )
@@ -864,392 +2888,21 @@ class RawTopicsClient:
             body=_response_json,
         )
 
-    def list_rules(
-        self,
-        *,
-        filter: typing.Optional[str] = None,
-        page: typing.Optional[int] = None,
-        limit: typing.Optional[int] = None,
-        request_options: typing.Optional[RequestOptions] = None,
-    ) -> HttpResponse[TopicRuleList]:
-        """
-        Unstable: Topics is in public beta. The shape may change without notice.
-
-        List the project's Topics rules. A rule selects traces with an
-        observation filter and a sampling rate, runs the facets in `facetIds`
-        and keeps its own live topic map.
-
-        `filter` is a JSON array of filter conditions combined with AND.
-        String matching is case-insensitive. Columns: `id` (stringOptions),
-        `name` (string, stringOptions).
-
-        Parameters
-        ----------
-        filter : typing.Optional[str]
-            JSON array of filter conditions, for example `[{"type":"string","column":"name","operator":"contains","value":"support"}]`.
-
-        page : typing.Optional[int]
-            1-based page number. Defaults to `1`.
-
-        limit : typing.Optional[int]
-            Maximum number of items per page. Defaults to `50`, at most `100`.
-
-        request_options : typing.Optional[RequestOptions]
-            Request-specific configuration.
-
-        Returns
-        -------
-        HttpResponse[TopicRuleList]
-        """
-        _response = self._client_wrapper.httpx_client.request(
-            "api/public/unstable/topic-rules",
-            method="GET",
-            params={
-                "filter": filter,
-                "page": page,
-                "limit": limit,
-            },
-            request_options=request_options,
-        )
-        try:
-            if 200 <= _response.status_code < 300:
-                _data = typing.cast(
-                    TopicRuleList,
-                    parse_obj_as(
-                        type_=TopicRuleList,  # type: ignore
-                        object_=_response.json(),
-                    ),
-                )
-                return HttpResponse(response=_response, data=_data)
-            if _response.status_code == 400:
-                raise BadRequestError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        PublicApiError,
-                        parse_obj_as(
-                            type_=PublicApiError,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 401:
-                raise unstable_errors_errors_unauthorized_error_UnauthorizedError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        PublicApiError,
-                        parse_obj_as(
-                            type_=PublicApiError,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 403:
-                raise unstable_errors_errors_access_denied_error_AccessDeniedError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        PublicApiError,
-                        parse_obj_as(
-                            type_=PublicApiError,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 404:
-                raise unstable_errors_errors_not_found_error_NotFoundError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        PublicApiError,
-                        parse_obj_as(
-                            type_=PublicApiError,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 405:
-                raise unstable_errors_errors_method_not_allowed_error_MethodNotAllowedError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        PublicApiError,
-                        parse_obj_as(
-                            type_=PublicApiError,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 429:
-                raise TooManyRequestsError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        PublicApiError,
-                        parse_obj_as(
-                            type_=PublicApiError,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 500:
-                raise InternalServerError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        PublicApiError,
-                        parse_obj_as(
-                            type_=PublicApiError,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 400:
-                raise Error(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        typing.Any,
-                        parse_obj_as(
-                            type_=typing.Any,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 401:
-                raise commons_errors_unauthorized_error_UnauthorizedError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        typing.Any,
-                        parse_obj_as(
-                            type_=typing.Any,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 403:
-                raise commons_errors_access_denied_error_AccessDeniedError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        typing.Any,
-                        parse_obj_as(
-                            type_=typing.Any,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 405:
-                raise commons_errors_method_not_allowed_error_MethodNotAllowedError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        typing.Any,
-                        parse_obj_as(
-                            type_=typing.Any,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 404:
-                raise commons_errors_not_found_error_NotFoundError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        typing.Any,
-                        parse_obj_as(
-                            type_=typing.Any,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            _response_json = _response.json()
-        except JSONDecodeError:
-            raise ApiError(
-                status_code=_response.status_code,
-                headers=dict(_response.headers),
-                body=_response.text,
-            )
-        raise ApiError(
-            status_code=_response.status_code,
-            headers=dict(_response.headers),
-            body=_response_json,
-        )
-
-    def get_rule(
-        self, rule_id: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> HttpResponse[TopicRule]:
-        """
-        Unstable: Topics is in public beta. The shape may change without notice.
-
-        Get one Topics rule by id.
-
-        Parameters
-        ----------
-        rule_id : str
-
-        request_options : typing.Optional[RequestOptions]
-            Request-specific configuration.
-
-        Returns
-        -------
-        HttpResponse[TopicRule]
-        """
-        _response = self._client_wrapper.httpx_client.request(
-            f"api/public/unstable/topic-rules/{jsonable_encoder(rule_id)}",
-            method="GET",
-            request_options=request_options,
-        )
-        try:
-            if 200 <= _response.status_code < 300:
-                _data = typing.cast(
-                    TopicRule,
-                    parse_obj_as(
-                        type_=TopicRule,  # type: ignore
-                        object_=_response.json(),
-                    ),
-                )
-                return HttpResponse(response=_response, data=_data)
-            if _response.status_code == 400:
-                raise BadRequestError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        PublicApiError,
-                        parse_obj_as(
-                            type_=PublicApiError,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 401:
-                raise unstable_errors_errors_unauthorized_error_UnauthorizedError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        PublicApiError,
-                        parse_obj_as(
-                            type_=PublicApiError,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 403:
-                raise unstable_errors_errors_access_denied_error_AccessDeniedError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        PublicApiError,
-                        parse_obj_as(
-                            type_=PublicApiError,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 404:
-                raise unstable_errors_errors_not_found_error_NotFoundError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        PublicApiError,
-                        parse_obj_as(
-                            type_=PublicApiError,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 405:
-                raise unstable_errors_errors_method_not_allowed_error_MethodNotAllowedError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        PublicApiError,
-                        parse_obj_as(
-                            type_=PublicApiError,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 429:
-                raise TooManyRequestsError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        PublicApiError,
-                        parse_obj_as(
-                            type_=PublicApiError,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 500:
-                raise InternalServerError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        PublicApiError,
-                        parse_obj_as(
-                            type_=PublicApiError,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 400:
-                raise Error(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        typing.Any,
-                        parse_obj_as(
-                            type_=typing.Any,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 401:
-                raise commons_errors_unauthorized_error_UnauthorizedError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        typing.Any,
-                        parse_obj_as(
-                            type_=typing.Any,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 403:
-                raise commons_errors_access_denied_error_AccessDeniedError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        typing.Any,
-                        parse_obj_as(
-                            type_=typing.Any,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 405:
-                raise commons_errors_method_not_allowed_error_MethodNotAllowedError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        typing.Any,
-                        parse_obj_as(
-                            type_=typing.Any,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 404:
-                raise commons_errors_not_found_error_NotFoundError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        typing.Any,
-                        parse_obj_as(
-                            type_=typing.Any,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            _response_json = _response.json()
-        except JSONDecodeError:
-            raise ApiError(
-                status_code=_response.status_code,
-                headers=dict(_response.headers),
-                body=_response.text,
-            )
-        raise ApiError(
-            status_code=_response.status_code,
-            headers=dict(_response.headers),
-            body=_response_json,
-        )
-
     def list_summaries(
         self,
         *,
         from_timestamp: typing.Optional[dt.datetime] = None,
         to_timestamp: typing.Optional[dt.datetime] = None,
+        map_id: typing.Optional[str] = None,
+        map_name: typing.Optional[str] = None,
+        map_kind: typing.Optional[TopicMapKind] = None,
+        facet_id: typing.Optional[str] = None,
+        facet_name: typing.Optional[str] = None,
+        topic_stable_id: typing.Optional[str] = None,
+        topic_name: typing.Optional[str] = None,
+        trace_id: typing.Optional[str] = None,
+        state: typing.Optional[str] = None,
+        assignment_status: typing.Optional[str] = None,
         filter: typing.Optional[str] = None,
         truncate_summaries: typing.Optional[bool] = None,
         order_by: typing.Optional[TopicResultsOrderBy] = None,
@@ -1261,49 +2914,70 @@ class RawTopicsClient:
         Unstable: Topics is in public beta. The shape may change without notice.
 
         List the current Topics summary per trace and facet: what the trace
-        is about from the facet's perspective. Summaries are shared by all
-        rules. A trace that was re-summarized lists only its latest summary.
+        is about from the facet's perspective. A trace that was re-summarized
+        lists only its latest summary.
 
-        The window applies to the trace start time. It defaults to the last
-        7 days and can span at most 30 days, starting no earlier than the
-        plan's data access window. Without `fromTimestamp` and `toTimestamp`,
-        a `traceId` `any of` filter reads the listed traces at their own start
-        time within the last 93 days. Rows are ordered by trace start time.
+        The window applies to the trace start time. It defaults to the last 7
+        days for live maps (at most 30 days, floored by the plan's data access
+        window) or each snapshot's fixed window when querying snapshots.
+        Without `fromTimestamp` and `toTimestamp`, a `traceId` filter reads
+        the listed traces at their own start time within the last 93 days.
+        Without timestamps, matched maps must share one window; maps with
+        different windows (for example several snapshots) return 400
+        `invalid_query` with the candidate `mapId`s. `mapName` and `mapKind`
+        match at most the newest 100 snapshots; pass `mapId` for older ones.
 
         Each request scans a bounded number of candidate rows. A page shorter
         than `limit` (even an empty one) with a `meta.cursor` does not
         indicate completion; continue with the cursor until it is null.
 
-        Only active facets (attached to a Topics rule, or all facets if the
-        project has no rule) are read. Traces Topics never processed are not
-        listed.
-
-        `filter` is a JSON array of filter conditions combined with AND, with
-        at most 100 `traceId` values. Columns: `traceId`, `facetId`, `facetName`, `ruleId`, `environment`
-        (stringOptions), `timestamp`, `createdAt` (datetime), `state`,
+        Top-level query parameters (`mapId`, `mapName`, `mapKind`, `facetId`,
+        `facetName`, `topicStableId`, `topicName`, `traceId`, `state`,
+        `assignmentStatus`) are ANDed with `filter`. `filter` is a JSON array
+        of filter conditions combined with AND, with at most 100 `traceId`
+        values. Columns: `traceId`, `mapId`, `mapKind`, `mapName`, `facetId`,
+        `facetName`, `environment` (stringOptions; `mapName` also supports
+        string), `timestamp`, `createdAt` (datetime), `state`,
         `topicStableId`, `topicName` (stringOptions), `assignmentStatus`
-        (stringOptions, `any of` only). An unknown `topicName` matches nothing under `any of`
-        and is ignored under `none of`.
-
-        `state` values: `complete` (summarized), `not_applicable` (the facet
-        does not apply to the trace), `insufficient_input` (too little input
-        to summarize), `empty_input` (no usable text in the trace),
-        `input_too_large` (trace text exceeded the Topics input limit).
-        `assignmentStatus` values: `assigned`, `outlier` (no
-        topic fits), `awaiting_map` (summarized, not yet assigned).
-
-        Common questions:
-        - Summaries of specific traces: `traceId` `any of` the trace ids.
-        - Summaries of a topic's traces: `topicStableId` or `topicName`.
-        - Traces without a topic yet: `assignmentStatus` `any of` `["awaiting_map", "outlier"]`.
+        (stringOptions, `any of` only).
 
         Parameters
         ----------
         from_timestamp : typing.Optional[dt.datetime]
-            Start of the window (trace start time, inclusive). Defaults to 7 days before `toTimestamp`.
+            Start of the window (trace start time, inclusive). Defaults to 7 days before `toTimestamp` for live maps, or the snapshot's fixed window.
 
         to_timestamp : typing.Optional[dt.datetime]
-            End of the window (trace start time, exclusive). Defaults to now.
+            End of the window (trace start time, exclusive). Defaults to now for live maps, or the snapshot's fixed window.
+
+        map_id : typing.Optional[str]
+            Scope to a specific topic map (`live_<id>` or `snapshot_<id>`).
+
+        map_name : typing.Optional[str]
+            Scope by map name (case-insensitive). Searches both live maps and snapshots.
+
+        map_kind : typing.Optional[TopicMapKind]
+            Scope by map kind (`live` or `snapshot`).
+
+        facet_id : typing.Optional[str]
+            Filter to a specific facet id.
+
+        facet_name : typing.Optional[str]
+            Filter by facet name (case-insensitive).
+
+        topic_stable_id : typing.Optional[str]
+            Filter to a specific topic stable id.
+
+        topic_name : typing.Optional[str]
+            Filter by topic name (case-insensitive).
+
+        trace_id : typing.Optional[str]
+            Filter to a specific trace id.
+
+        state : typing.Optional[str]
+            Filter by summary state (`complete`, `not_applicable`, `insufficient_input`, `empty_input`, `input_too_large`).
+
+        assignment_status : typing.Optional[str]
+            Filter by assignment status (`assigned`, `outlier`, `awaiting_map`).
 
         filter : typing.Optional[str]
             JSON array of filter conditions, for example `[{"type":"stringOptions","column":"traceId","operator":"any of","value":["<trace id>"]}]`.
@@ -1337,6 +3011,16 @@ class RawTopicsClient:
                 "toTimestamp": serialize_datetime(to_timestamp)
                 if to_timestamp is not None
                 else None,
+                "mapId": map_id,
+                "mapName": map_name,
+                "mapKind": map_kind,
+                "facetId": facet_id,
+                "facetName": facet_name,
+                "topicStableId": topic_stable_id,
+                "topicName": topic_name,
+                "traceId": trace_id,
+                "state": state,
+                "assignmentStatus": assignment_status,
                 "filter": filter,
                 "truncateSummaries": truncate_summaries,
                 "orderBy": order_by,
@@ -1505,6 +3189,15 @@ class RawTopicsClient:
         *,
         from_timestamp: typing.Optional[dt.datetime] = None,
         to_timestamp: typing.Optional[dt.datetime] = None,
+        map_id: typing.Optional[str] = None,
+        map_name: typing.Optional[str] = None,
+        map_kind: typing.Optional[TopicMapKind] = None,
+        facet_id: typing.Optional[str] = None,
+        facet_name: typing.Optional[str] = None,
+        topic_stable_id: typing.Optional[str] = None,
+        topic_name: typing.Optional[str] = None,
+        trace_id: typing.Optional[str] = None,
+        status: typing.Optional[str] = None,
         filter: typing.Optional[str] = None,
         order_by: typing.Optional[TopicResultsOrderBy] = None,
         limit: typing.Optional[int] = None,
@@ -1514,43 +3207,69 @@ class RawTopicsClient:
         """
         Unstable: Topics is in public beta. The shape may change without notice.
 
-        List the current topic per trace, facet and rule on each rule's live
-        map: `assigned` with its topic, or `outlier` when no topic fits.
-        Summarized traces that are not assigned yet are not listed; find
-        them through `GET /topic-summaries` with `assignmentStatus`.
+        List the current topic assignment per trace, facet, and map:
+        `assigned` with its topic, or `outlier` when no topic fits. Defaults
+        to all live maps unless `mapId`, `mapName`, or `mapKind` targets a
+        snapshot. Summarized traces that are not assigned yet are not listed;
+        find them through `GET /topic-summaries` with `assignmentStatus`.
 
-        The window applies to the trace start time. It defaults to the last
-        7 days and can span at most 30 days, starting no earlier than the
-        plan's data access window. Without `fromTimestamp` and `toTimestamp`,
-        a `traceId` `any of` filter reads the listed traces at their own start
-        time within the last 93 days. Rows are ordered by trace start time.
+        The window applies to the trace start time. It defaults to the last 7
+        days for live maps (at most 30 days, floored by the plan's data access
+        window) or each snapshot's fixed window when querying snapshots.
+        Without `fromTimestamp` and `toTimestamp`, a `traceId` filter reads
+        the listed traces at their own start time within the last 93 days.
+        Without timestamps, matched maps must share one window; maps with
+        different windows (for example several snapshots) return 400
+        `invalid_query` with the candidate `mapId`s. `mapName` and `mapKind`
+        match at most the newest 100 snapshots; pass `mapId` for older ones.
 
         Each request scans a bounded number of candidate rows. A page shorter
         than `limit` (even an empty one) with a `meta.cursor` does not
         indicate completion; continue with the cursor until it is null.
 
-        Only active facets (attached to a Topics rule, or all facets if the
-        project has no rule) are read. Traces Topics never processed are not
-        listed.
-
-        `filter` is a JSON array of filter conditions combined with AND, with
-        at most 100 `traceId` values. Columns: `traceId`, `facetId`, `facetName`, `ruleId`, `environment`,
-        `topicStableId`, `topicName` (stringOptions), `status` (stringOptions,
-        `any of` only: `assigned`, `outlier`), `timestamp`, `createdAt` (datetime). An
-        unknown `topicName` matches nothing under `any of` and is ignored
-        under `none of`.
-
-        Common questions:
-        - Topics of specific traces: `traceId` `any of` the trace ids.
-        - Traces in a topic: `topicStableId` or `topicName`.
+        Top-level query parameters (`mapId`, `mapName`, `mapKind`, `facetId`,
+        `facetName`, `topicStableId`, `topicName`, `traceId`, `status`) are
+        ANDed with `filter`. `filter` is a JSON array of filter conditions
+        combined with AND, with at most 100 `traceId` values. Columns:
+        `traceId`, `mapId`, `mapKind`, `mapName`, `facetId`, `facetName`,
+        `environment`, `topicStableId`, `topicName` (stringOptions; `mapName`
+        also supports string), `status` (stringOptions, `any of` only:
+        `assigned`, `outlier`), `timestamp`, `createdAt` (datetime).
 
         Parameters
         ----------
         from_timestamp : typing.Optional[dt.datetime]
-            Start of the window (trace start time, inclusive). Defaults to 7 days before `toTimestamp`.
+            Start of the window (trace start time, inclusive). Defaults to 7 days before `toTimestamp` for live maps, or the snapshot's fixed window.
 
         to_timestamp : typing.Optional[dt.datetime]
-            End of the window (trace start time, exclusive). Defaults to now.
+            End of the window (trace start time, exclusive). Defaults to now for live maps, or the snapshot's fixed window.
+
+        map_id : typing.Optional[str]
+            Scope to a specific topic map (`live_<id>` or `snapshot_<id>`).
+
+        map_name : typing.Optional[str]
+            Scope by map name (case-insensitive). Searches both live maps and snapshots.
+
+        map_kind : typing.Optional[TopicMapKind]
+            Scope by map kind (`live` or `snapshot`).
+
+        facet_id : typing.Optional[str]
+            Filter to a specific facet id.
+
+        facet_name : typing.Optional[str]
+            Filter by facet name (case-insensitive).
+
+        topic_stable_id : typing.Optional[str]
+            Filter to a specific topic stable id.
+
+        topic_name : typing.Optional[str]
+            Filter by topic name (case-insensitive).
+
+        trace_id : typing.Optional[str]
+            Filter to a specific trace id.
+
+        status : typing.Optional[str]
+            Filter by assignment status (`assigned` or `outlier`).
 
         filter : typing.Optional[str]
             JSON array of filter conditions, for example `[{"type":"stringOptions","column":"topicName","operator":"any of","value":["Refunds"]}]`.
@@ -1581,6 +3300,15 @@ class RawTopicsClient:
                 "toTimestamp": serialize_datetime(to_timestamp)
                 if to_timestamp is not None
                 else None,
+                "mapId": map_id,
+                "mapName": map_name,
+                "mapKind": map_kind,
+                "facetId": facet_id,
+                "facetName": facet_name,
+                "topicStableId": topic_stable_id,
+                "topicName": topic_name,
+                "traceId": trace_id,
+                "status": status,
                 "filter": filter,
                 "orderBy": order_by,
                 "limit": limit,
@@ -1748,9 +3476,1501 @@ class AsyncRawTopicsClient:
     def __init__(self, *, client_wrapper: AsyncClientWrapper):
         self._client_wrapper = client_wrapper
 
+    async def list_maps(
+        self,
+        *,
+        kind: typing.Optional[TopicMapKind] = None,
+        name: typing.Optional[str] = None,
+        enabled: typing.Optional[bool] = None,
+        status: typing.Optional[str] = None,
+        filter: typing.Optional[str] = None,
+        page: typing.Optional[int] = None,
+        limit: typing.Optional[int] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AsyncHttpResponse[TopicMapList]:
+        """
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        List the project's topic maps: both continuous live maps (`live_<id>`)
+        and one-off snapshot analyses (`snapshot_<id>`). Each map selects traces
+        with a filter and clusters them across its configured facets.
+
+        Top-level query parameters (`kind`, `name`, `enabled`, `status`) are
+        ANDed with `filter`. `filter` is a JSON array of filter conditions
+        combined with AND. String matching is case-insensitive. Columns: `id`
+        (stringOptions), `kind` (stringOptions), `name` (string,
+        stringOptions), `enabled` (boolean), `status` (stringOptions).
+
+        Parameters
+        ----------
+        kind : typing.Optional[TopicMapKind]
+            Filter by map kind (`live` or `snapshot`).
+
+        name : typing.Optional[str]
+            Filter by map name (case-insensitive).
+
+        enabled : typing.Optional[bool]
+            Filter live maps by whether automatic processing is enabled.
+
+        status : typing.Optional[str]
+            Filter snapshots by execution status (`queued`, `running`, `completed`, `completed_with_errors`, `failed`).
+
+        filter : typing.Optional[str]
+            JSON array of filter conditions, for example `[{"type":"string","column":"name","operator":"contains","value":"support"}]`.
+
+        page : typing.Optional[int]
+            1-based page number. Defaults to `1`.
+
+        limit : typing.Optional[int]
+            Maximum number of items per page. Defaults to `50`, at most `100`.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[TopicMapList]
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            "api/public/unstable/topic-maps",
+            method="GET",
+            params={
+                "kind": kind,
+                "name": name,
+                "enabled": enabled,
+                "status": status,
+                "filter": filter,
+                "page": page,
+                "limit": limit,
+            },
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    TopicMapList,
+                    parse_obj_as(
+                        type_=TopicMapList,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise BadRequestError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise unstable_errors_errors_unauthorized_error_UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise unstable_errors_errors_access_denied_error_AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise unstable_errors_errors_not_found_error_NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise unstable_errors_errors_method_not_allowed_error_MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 429:
+                raise TooManyRequestsError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 500:
+                raise InternalServerError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 400:
+                raise Error(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise commons_errors_unauthorized_error_UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise commons_errors_access_denied_error_AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise commons_errors_method_not_allowed_error_MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise commons_errors_not_found_error_NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(
+                status_code=_response.status_code,
+                headers=dict(_response.headers),
+                body=_response.text,
+            )
+        raise ApiError(
+            status_code=_response.status_code,
+            headers=dict(_response.headers),
+            body=_response_json,
+        )
+
+    async def get_map(
+        self,
+        map_id: str,
+        *,
+        refresh_request_id: typing.Optional[TopicRequestId] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AsyncHttpResponse[TopicMapDetail]:
+        """
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Get one topic map by id (`live_<id>` for a live map or `snapshot_<id>` for a snapshot).
+        Use its `revision` for edits or deletion. Live maps also report manual refresh availability.
+        Poll snapshot detail for the latest status, including interrupted jobs reported as `failed`.
+        Requires `topics:read` in the selected project.
+
+        Parameters
+        ----------
+        map_id : str
+
+        refresh_request_id : typing.Optional[TopicRequestId]
+            Report attempts for a manual refresh accepted on this map with the same API key within 24 hours. Unknown requests return 404.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[TopicMapDetail]
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            f"api/public/unstable/topic-maps/{jsonable_encoder(map_id)}",
+            method="GET",
+            params={
+                "refreshRequestId": refresh_request_id,
+            },
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    TopicMapDetail,
+                    parse_obj_as(
+                        type_=TopicMapDetail,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise BadRequestError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise unstable_errors_errors_unauthorized_error_UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise unstable_errors_errors_access_denied_error_AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise unstable_errors_errors_not_found_error_NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise unstable_errors_errors_method_not_allowed_error_MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 429:
+                raise TooManyRequestsError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 500:
+                raise InternalServerError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 400:
+                raise Error(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise commons_errors_unauthorized_error_UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise commons_errors_access_denied_error_AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise commons_errors_method_not_allowed_error_MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise commons_errors_not_found_error_NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(
+                status_code=_response.status_code,
+                headers=dict(_response.headers),
+                body=_response.text,
+            )
+        raise ApiError(
+            status_code=_response.status_code,
+            headers=dict(_response.headers),
+            body=_response_json,
+        )
+
+    async def preview_map(
+        self,
+        *,
+        window: TopicWindow,
+        filter: TopicMapFilter,
+        sampling: typing.Optional[float] = OMIT,
+        sample_limit: typing.Optional[int] = OMIT,
+        facets: typing.Optional[typing.Sequence[TopicFacetVersion]] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AsyncHttpResponse[PreviewTopicMapResponse]:
+        """
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Estimate matching and sampled trace counts without saving a map or calling
+        a model. Set `sampleLimit` to return real sampled trace references. Supply
+        saved facet versions to estimate how many sampled traces already have a
+        reusable summary. Totals and coverage are estimates. A preview does not reserve traces
+        or change which traces a map processes. If the query exceeds resource
+        limits, narrow the time window or add filters and retry.
+        Requires `topics:read`, `traces:read` and a configured Topics project.
+
+        Parameters
+        ----------
+        window : TopicWindow
+            Increasing trace time range of at most 7 days.
+
+        filter : TopicMapFilter
+
+        sampling : typing.Optional[float]
+            Fraction of matching traces to sample deterministically, greater than 0 and at most 1. Defaults to 1.
+
+        sample_limit : typing.Optional[int]
+            Maximum number of example trace references (1–10). Requires trace read access. Omit for counts only.
+
+        facets : typing.Optional[typing.Sequence[TopicFacetVersion]]
+            Saved versions of 1–50 distinct facets to check for reusable summaries.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[PreviewTopicMapResponse]
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            "api/public/unstable/topic-map-previews",
+            method="POST",
+            json={
+                "window": convert_and_respect_annotation_metadata(
+                    object_=window, annotation=TopicWindow, direction="write"
+                ),
+                "filter": convert_and_respect_annotation_metadata(
+                    object_=filter, annotation=TopicMapFilter, direction="write"
+                ),
+                "sampling": sampling,
+                "sampleLimit": sample_limit,
+                "facets": convert_and_respect_annotation_metadata(
+                    object_=facets,
+                    annotation=typing.Sequence[TopicFacetVersion],
+                    direction="write",
+                ),
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    PreviewTopicMapResponse,
+                    parse_obj_as(
+                        type_=PreviewTopicMapResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise BadRequestError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise unstable_errors_errors_unauthorized_error_UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise unstable_errors_errors_access_denied_error_AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise unstable_errors_errors_not_found_error_NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise unstable_errors_errors_method_not_allowed_error_MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 409:
+                raise ConflictError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 429:
+                raise TooManyRequestsError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 500:
+                raise InternalServerError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 400:
+                raise Error(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise commons_errors_unauthorized_error_UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise commons_errors_access_denied_error_AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise commons_errors_method_not_allowed_error_MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise commons_errors_not_found_error_NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(
+                status_code=_response.status_code,
+                headers=dict(_response.headers),
+                body=_response.text,
+            )
+        raise ApiError(
+            status_code=_response.status_code,
+            headers=dict(_response.headers),
+            body=_response_json,
+        )
+
+    async def create_map(
+        self,
+        *,
+        request: CreateTopicMapRequest,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AsyncHttpResponse[TopicMapDetail]:
+        """
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Create a live map for future traces without backfilling, or a one-off
+        snapshot over a fixed window. Live maps follow the latest facet versions;
+        snapshots pin saved versions and reuse summaries by default. Processing
+        traces and naming topics may incur model charges. Requires Topics setup.
+        Do not mix live and snapshot fields. Requires `topics:read` and `topics:CUD`.
+        A project-wide pause allows snapshots without resuming automatic intake.
+        A provider block rejects snapshots with 409 `conflict`.
+
+        Parameters
+        ----------
+        request : CreateTopicMapRequest
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[TopicMapDetail]
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            "api/public/unstable/topic-maps",
+            method="POST",
+            json=convert_and_respect_annotation_metadata(
+                object_=request, annotation=CreateTopicMapRequest, direction="write"
+            ),
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    TopicMapDetail,
+                    parse_obj_as(
+                        type_=TopicMapDetail,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise BadRequestError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise unstable_errors_errors_unauthorized_error_UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise unstable_errors_errors_access_denied_error_AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise unstable_errors_errors_not_found_error_NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise unstable_errors_errors_method_not_allowed_error_MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 409:
+                raise ConflictError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 429:
+                raise TooManyRequestsError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 500:
+                raise InternalServerError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 400:
+                raise Error(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise commons_errors_unauthorized_error_UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise commons_errors_access_denied_error_AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise commons_errors_method_not_allowed_error_MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise commons_errors_not_found_error_NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(
+                status_code=_response.status_code,
+                headers=dict(_response.headers),
+                body=_response.text,
+            )
+        raise ApiError(
+            status_code=_response.status_code,
+            headers=dict(_response.headers),
+            body=_response_json,
+        )
+
+    async def update_map(
+        self,
+        map_id: str,
+        *,
+        if_revision: str,
+        name: typing.Optional[str] = OMIT,
+        filter: typing.Optional[TopicMapFilter] = OMIT,
+        sampling: typing.Optional[float] = OMIT,
+        enabled: typing.Optional[bool] = OMIT,
+        facet_ids: typing.Optional[typing.Sequence[str]] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AsyncHttpResponse[TopicMapDetail]:
+        """
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Update a live map. Omitted fields stay unchanged; supplied lists replace
+        the entire list. Disabling the map retains its results. A stale
+        `ifRevision` returns 409. Snapshots cannot be edited.
+        Requires `topics:read` and `topics:CUD`.
+
+        Parameters
+        ----------
+        map_id : str
+
+        if_revision : str
+
+        name : typing.Optional[str]
+
+        filter : typing.Optional[TopicMapFilter]
+
+        sampling : typing.Optional[float]
+            Fraction of matching traces to process, greater than 0 and at most 1.
+
+        enabled : typing.Optional[bool]
+
+        facet_ids : typing.Optional[typing.Sequence[str]]
+            Complete replacement list of 1–50 distinct saved facet ids.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[TopicMapDetail]
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            f"api/public/unstable/topic-maps/{jsonable_encoder(map_id)}",
+            method="PATCH",
+            json={
+                "ifRevision": if_revision,
+                "name": name,
+                "filter": convert_and_respect_annotation_metadata(
+                    object_=filter, annotation=TopicMapFilter, direction="write"
+                ),
+                "sampling": sampling,
+                "enabled": enabled,
+                "facetIds": facet_ids,
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    TopicMapDetail,
+                    parse_obj_as(
+                        type_=TopicMapDetail,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise BadRequestError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise unstable_errors_errors_unauthorized_error_UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise unstable_errors_errors_access_denied_error_AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise unstable_errors_errors_not_found_error_NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise unstable_errors_errors_method_not_allowed_error_MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 409:
+                raise ConflictError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 429:
+                raise TooManyRequestsError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 500:
+                raise InternalServerError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 400:
+                raise Error(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise commons_errors_unauthorized_error_UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise commons_errors_access_denied_error_AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise commons_errors_method_not_allowed_error_MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise commons_errors_not_found_error_NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(
+                status_code=_response.status_code,
+                headers=dict(_response.headers),
+                body=_response.text,
+            )
+        raise ApiError(
+            status_code=_response.status_code,
+            headers=dict(_response.headers),
+            body=_response_json,
+        )
+
+    async def refresh_map(
+        self,
+        map_id: str,
+        *,
+        request_id: TopicRequestId,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AsyncHttpResponse[RefreshTopicMapResponse]:
+        """
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Start a new clustering run for each facet of a live map using existing
+        summaries and embeddings. Naming topics may incur model charges. A 202
+        response means accepted, not published. Poll the map for serving run ids.
+        Returns 409 if busy or 429 during the 15-minute refresh cooldown.
+        Requires `topics:read` and `topics:CUD`. An enabled map may be refreshed
+        while project-wide processing is paused, unless the provider is blocked.
+
+        Parameters
+        ----------
+        map_id : str
+
+        request_id : TopicRequestId
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[RefreshTopicMapResponse]
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            f"api/public/unstable/topic-maps/{jsonable_encoder(map_id)}/refresh",
+            method="POST",
+            json={
+                "requestId": request_id,
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    RefreshTopicMapResponse,
+                    parse_obj_as(
+                        type_=RefreshTopicMapResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise BadRequestError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise unstable_errors_errors_unauthorized_error_UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise unstable_errors_errors_access_denied_error_AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise unstable_errors_errors_not_found_error_NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise unstable_errors_errors_method_not_allowed_error_MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 409:
+                raise ConflictError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 429:
+                raise TooManyRequestsError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 500:
+                raise InternalServerError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 400:
+                raise Error(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise commons_errors_unauthorized_error_UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise commons_errors_access_denied_error_AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise commons_errors_method_not_allowed_error_MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise commons_errors_not_found_error_NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(
+                status_code=_response.status_code,
+                headers=dict(_response.headers),
+                body=_response.text,
+            )
+        raise ApiError(
+            status_code=_response.status_code,
+            headers=dict(_response.headers),
+            body=_response_json,
+        )
+
+    async def delete_map(
+        self,
+        map_id: str,
+        *,
+        if_revision: str,
+        confirm: bool,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AsyncHttpResponse[DeleteTopicMapResponse]:
+        """
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Delete a live map or snapshot and its runs. Shared summaries, source
+        traces and past charges are unaffected. Returns 409 if the map is busy,
+        the snapshot queue state cannot be verified, or `ifRevision` is stale.
+        Requires `topics:read` and `topics:CUD`.
+
+        Parameters
+        ----------
+        map_id : str
+
+        if_revision : str
+
+        confirm : bool
+            Explicitly pass `true` to delete the map. The server rejects `false` or an omitted value.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[DeleteTopicMapResponse]
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            f"api/public/unstable/topic-maps/{jsonable_encoder(map_id)}",
+            method="DELETE",
+            json={
+                "ifRevision": if_revision,
+                "confirm": confirm,
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    DeleteTopicMapResponse,
+                    parse_obj_as(
+                        type_=DeleteTopicMapResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise BadRequestError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise unstable_errors_errors_unauthorized_error_UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise unstable_errors_errors_access_denied_error_AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise unstable_errors_errors_not_found_error_NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise unstable_errors_errors_method_not_allowed_error_MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 409:
+                raise ConflictError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 429:
+                raise TooManyRequestsError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 500:
+                raise InternalServerError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 400:
+                raise Error(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise commons_errors_unauthorized_error_UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise commons_errors_access_denied_error_AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise commons_errors_method_not_allowed_error_MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise commons_errors_not_found_error_NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(
+                status_code=_response.status_code,
+                headers=dict(_response.headers),
+                body=_response.text,
+            )
+        raise ApiError(
+            status_code=_response.status_code,
+            headers=dict(_response.headers),
+            body=_response_json,
+        )
+
     async def list_facets(
         self,
         *,
+        name: typing.Optional[str] = None,
+        active: typing.Optional[bool] = None,
         filter: typing.Optional[str] = None,
         page: typing.Optional[int] = None,
         limit: typing.Optional[int] = None,
@@ -1759,10 +4979,10 @@ class AsyncRawTopicsClient:
         """
         Unstable: Topics is in public beta. The shape may change without notice.
 
-        List the project's Topics facets. Only active facets (run by a Topics
-        rule, or all facets if the project has no rule) are returned unless
-        `filter` contains an `active` condition.
+        List the project's Topics facets. Only active facets (included in a
+        live map) are returned unless `active` is passed or `filter` contains an `active` condition.
 
+        Top-level query parameters (`name`, `active`) are ANDed with `filter`.
         `filter` is a JSON array of filter conditions combined with AND.
         String matching is case-insensitive. Columns: `id` (stringOptions),
         `name` (string, stringOptions), `description` (string), `isBuiltIn`
@@ -1770,6 +4990,12 @@ class AsyncRawTopicsClient:
 
         Parameters
         ----------
+        name : typing.Optional[str]
+            Filter by facet name (case-insensitive).
+
+        active : typing.Optional[bool]
+            Filter by whether the facet is active in at least one live map.
+
         filter : typing.Optional[str]
             JSON array of filter conditions, for example `[{"type":"string","column":"name","operator":"contains","value":"issue"}]`.
 
@@ -1790,6 +5016,8 @@ class AsyncRawTopicsClient:
             "api/public/unstable/topic-facets",
             method="GET",
             params={
+                "name": name,
+                "active": active,
                 "filter": filter,
                 "page": page,
                 "limit": limit,
@@ -1953,11 +5181,13 @@ class AsyncRawTopicsClient:
 
     async def get_facet(
         self, facet_id: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> AsyncHttpResponse[TopicFacet]:
+    ) -> AsyncHttpResponse[TopicFacetDetail]:
         """
         Unstable: Topics is in public beta. The shape may change without notice.
 
-        Get one Topics facet by id, including inactive facets.
+        Get one Topics facet by id, including inactive facets. Check `liveMapIds`
+        before editing and pass `revision` as `ifRevision` to update it.
+        Requires `topics:read` in the selected project.
 
         Parameters
         ----------
@@ -1968,7 +5198,7 @@ class AsyncRawTopicsClient:
 
         Returns
         -------
-        AsyncHttpResponse[TopicFacet]
+        AsyncHttpResponse[TopicFacetDetail]
         """
         _response = await self._client_wrapper.httpx_client.request(
             f"api/public/unstable/topic-facets/{jsonable_encoder(facet_id)}",
@@ -1978,9 +5208,9 @@ class AsyncRawTopicsClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    TopicFacet,
+                    TopicFacetDetail,
                     parse_obj_as(
-                        type_=TopicFacet,  # type: ignore
+                        type_=TopicFacetDetail,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -2130,11 +5360,470 @@ class AsyncRawTopicsClient:
             body=_response_json,
         )
 
+    async def create_facet(
+        self,
+        *,
+        request_id: TopicRequestId,
+        name: str,
+        prompt: TopicFacetPrompt,
+        description: typing.Optional[str] = OMIT,
+        output_definition: typing.Optional[TopicFacetOutputDefinitionInput] = OMIT,
+        output_config: typing.Optional[TopicFacetOutputConfigInput] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AsyncHttpResponse[TopicFacetDetail]:
+        """
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Create a custom facet without attaching it to a live map or processing traces.
+        To find unattached facets in the list, pass `active=false`.
+        Requires `topics:read` and `topics:CUD` in a configured Topics project.
+
+        Parameters
+        ----------
+        request_id : TopicRequestId
+
+        name : str
+
+        prompt : TopicFacetPrompt
+
+        description : typing.Optional[str]
+            Up to 500 characters. Defaults to an empty string.
+
+        output_definition : typing.Optional[TopicFacetOutputDefinitionInput]
+
+        output_config : typing.Optional[TopicFacetOutputConfigInput]
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[TopicFacetDetail]
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            "api/public/unstable/topic-facets",
+            method="POST",
+            json={
+                "requestId": request_id,
+                "name": name,
+                "description": description,
+                "prompt": prompt,
+                "outputDefinition": convert_and_respect_annotation_metadata(
+                    object_=output_definition,
+                    annotation=typing.Optional[TopicFacetOutputDefinitionInput],
+                    direction="write",
+                ),
+                "outputConfig": convert_and_respect_annotation_metadata(
+                    object_=output_config,
+                    annotation=TopicFacetOutputConfigInput,
+                    direction="write",
+                ),
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    TopicFacetDetail,
+                    parse_obj_as(
+                        type_=TopicFacetDetail,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise BadRequestError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise unstable_errors_errors_unauthorized_error_UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise unstable_errors_errors_access_denied_error_AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise unstable_errors_errors_not_found_error_NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise unstable_errors_errors_method_not_allowed_error_MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 409:
+                raise ConflictError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 429:
+                raise TooManyRequestsError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 500:
+                raise InternalServerError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 400:
+                raise Error(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise commons_errors_unauthorized_error_UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise commons_errors_access_denied_error_AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise commons_errors_method_not_allowed_error_MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise commons_errors_not_found_error_NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(
+                status_code=_response.status_code,
+                headers=dict(_response.headers),
+                body=_response.text,
+            )
+        raise ApiError(
+            status_code=_response.status_code,
+            headers=dict(_response.headers),
+            body=_response_json,
+        )
+
+    async def update_facet(
+        self,
+        facet_id: str,
+        *,
+        if_revision: str,
+        prompt: typing.Optional[TopicFacetPrompt] = OMIT,
+        output_definition: typing.Optional[TopicFacetOutputDefinitionInput] = OMIT,
+        output_config: typing.Optional[TopicFacetOutputConfigInput] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AsyncHttpResponse[TopicFacetDetail]:
+        """
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Change a facet's prompt, label definition or output configuration.
+        Prompt and label changes create a new version for future traces on
+        every connected live map, without backfill. Snapshots keep their pinned
+        versions. Clustering and display settings do not create a version.
+        Built-in definitions cannot be edited. A stale `ifRevision` returns 409.
+        Requires `topics:read` and `topics:CUD` in a configured Topics project.
+
+        Parameters
+        ----------
+        facet_id : str
+
+        if_revision : str
+
+        prompt : typing.Optional[TopicFacetPrompt]
+
+        output_definition : typing.Optional[TopicFacetOutputDefinitionInput]
+            Set to an empty object ({}) or null to remove labels. Omit to keep the current definition.
+
+        output_config : typing.Optional[TopicFacetOutputConfigInput]
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[TopicFacetDetail]
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            f"api/public/unstable/topic-facets/{jsonable_encoder(facet_id)}",
+            method="PATCH",
+            json={
+                "ifRevision": if_revision,
+                "prompt": prompt,
+                "outputDefinition": convert_and_respect_annotation_metadata(
+                    object_=output_definition,
+                    annotation=typing.Optional[TopicFacetOutputDefinitionInput],
+                    direction="write",
+                ),
+                "outputConfig": convert_and_respect_annotation_metadata(
+                    object_=output_config,
+                    annotation=TopicFacetOutputConfigInput,
+                    direction="write",
+                ),
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    TopicFacetDetail,
+                    parse_obj_as(
+                        type_=TopicFacetDetail,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise BadRequestError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise unstable_errors_errors_unauthorized_error_UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise unstable_errors_errors_access_denied_error_AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise unstable_errors_errors_not_found_error_NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise unstable_errors_errors_method_not_allowed_error_MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 409:
+                raise ConflictError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 429:
+                raise TooManyRequestsError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 500:
+                raise InternalServerError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        PublicApiError,
+                        parse_obj_as(
+                            type_=PublicApiError,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 400:
+                raise Error(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 401:
+                raise commons_errors_unauthorized_error_UnauthorizedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise commons_errors_access_denied_error_AccessDeniedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 405:
+                raise commons_errors_method_not_allowed_error_MethodNotAllowedError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise commons_errors_not_found_error_NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(
+                status_code=_response.status_code,
+                headers=dict(_response.headers),
+                body=_response.text,
+            )
+        raise ApiError(
+            status_code=_response.status_code,
+            headers=dict(_response.headers),
+            body=_response_json,
+        )
+
     async def list(
         self,
         *,
         from_timestamp: typing.Optional[dt.datetime] = None,
         to_timestamp: typing.Optional[dt.datetime] = None,
+        map_id: typing.Optional[str] = None,
+        map_name: typing.Optional[str] = None,
+        map_kind: typing.Optional[TopicMapKind] = None,
+        facet_id: typing.Optional[str] = None,
+        facet_name: typing.Optional[str] = None,
         filter: typing.Optional[str] = None,
         order_by: typing.Optional[TopicsOrderBy] = None,
         page: typing.Optional[int] = None,
@@ -2144,27 +5833,52 @@ class AsyncRawTopicsClient:
         """
         Unstable: Topics is in public beta. The shape may change without notice.
 
-        List the topics of each active facet's live map, with
-        the number of traces currently assigned to each topic in the window.
-        Retired topics are not listed. `facets` holds per-facet trace counts
-        by topic status.
+        List the topics of each matched map's current serving runs, with the
+        number of traces currently assigned to each topic in the window.
+        Retired topics are not listed. `facets` holds per-(map, facet) trace
+        counts by topic status.
 
-        The window applies to the trace start time. It defaults to the last
-        7 days and can span at most 93 days.
+        When no map filter (`mapId`, `mapName`, `mapKind`) is passed, defaults
+        to all live maps only. `mapName` searches both live maps and snapshots
+        and returns results for all matching maps. `mapName` and `mapKind`
+        match at most the newest 100 snapshots; pass `mapId` for older ones.
 
-        `filter` is a JSON array of filter conditions combined with AND.
-        String matching is case-insensitive. Columns: `facetId`
-        (stringOptions), `facetName` (string, stringOptions), `ruleId`
-        (stringOptions), `stableId` (stringOptions), `name` (string, stringOptions).
-        Facet and rule conditions also restrict `facets`.
+        The window applies to the trace start time. It defaults to the last 7
+        days for live maps (at most 30 days) or each snapshot's fixed window
+        when querying snapshots. When matched maps use different windows and
+        no explicit timestamps are passed, top-level `window` is `null` and
+        each entry in `facets` carries its own `window`.
+
+        Top-level query parameters (`mapId`, `mapName`, `mapKind`, `facetId`,
+        `facetName`) are ANDed with `filter`. `filter` is a JSON array of
+        filter conditions combined with AND. String matching is
+        case-insensitive. Columns: `mapId` (stringOptions), `mapKind`
+        (stringOptions), `mapName` (string, stringOptions), `facetId`
+        (stringOptions), `facetName` (string, stringOptions), `stableId`
+        (stringOptions), `name` (string, stringOptions).
 
         Parameters
         ----------
         from_timestamp : typing.Optional[dt.datetime]
-            Start of the window (trace start time, inclusive). Defaults to 7 days before `toTimestamp`.
+            Start of the window (trace start time, inclusive). Defaults to 7 days before `toTimestamp` for live maps, or the snapshot's fixed window.
 
         to_timestamp : typing.Optional[dt.datetime]
-            End of the window (trace start time, exclusive). Defaults to now.
+            End of the window (trace start time, exclusive). Defaults to now for live maps, or the snapshot's fixed window.
+
+        map_id : typing.Optional[str]
+            Scope to a specific topic map (`live_<id>` or `snapshot_<id>`).
+
+        map_name : typing.Optional[str]
+            Scope by map name (case-insensitive). Searches both live maps and snapshots.
+
+        map_kind : typing.Optional[TopicMapKind]
+            Scope by map kind (`live` or `snapshot`).
+
+        facet_id : typing.Optional[str]
+            Filter to a specific facet id.
+
+        facet_name : typing.Optional[str]
+            Filter by facet name (case-insensitive).
 
         filter : typing.Optional[str]
             JSON array of filter conditions, for example `[{"type":"stringOptions","column":"facetName","operator":"any of","value":["Issues"]}]`.
@@ -2195,6 +5909,11 @@ class AsyncRawTopicsClient:
                 "toTimestamp": serialize_datetime(to_timestamp)
                 if to_timestamp is not None
                 else None,
+                "mapId": map_id,
+                "mapName": map_name,
+                "mapKind": map_kind,
+                "facetId": facet_id,
+                "facetName": facet_name,
                 "filter": filter,
                 "orderBy": order_by,
                 "page": page,
@@ -2363,23 +6082,36 @@ class AsyncRawTopicsClient:
         *,
         from_timestamp: typing.Optional[dt.datetime] = None,
         to_timestamp: typing.Optional[dt.datetime] = None,
+        map_id: typing.Optional[str] = None,
+        map_name: typing.Optional[str] = None,
+        map_kind: typing.Optional[TopicMapKind] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> AsyncHttpResponse[TopicWithStatus]:
         """
         Unstable: Topics is in public beta. The shape may change without notice.
 
-        Get one topic of a facet's current map by its stable id. Retired
-        topics are not found.
+        Get one topic by its stable id. Retired topics are not found. When no
+        map filter is passed, searches live maps first and falls back to
+        snapshots.
 
         Parameters
         ----------
         topic_stable_id : str
 
         from_timestamp : typing.Optional[dt.datetime]
-            Start of the window used for `traceCount`. Defaults to 7 days before `toTimestamp`.
+            Start of the window used for `traceCount`. Defaults to 7 days before `toTimestamp` for live maps, or the snapshot's fixed window.
 
         to_timestamp : typing.Optional[dt.datetime]
-            End of the window used for `traceCount`. Defaults to now.
+            End of the window used for `traceCount`. Defaults to now for live maps, or the snapshot's fixed window.
+
+        map_id : typing.Optional[str]
+            Scope to a specific topic map (`live_<id>` or `snapshot_<id>`).
+
+        map_name : typing.Optional[str]
+            Scope by map name (case-insensitive).
+
+        map_kind : typing.Optional[TopicMapKind]
+            Scope by map kind (`live` or `snapshot`).
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -2398,6 +6130,9 @@ class AsyncRawTopicsClient:
                 "toTimestamp": serialize_datetime(to_timestamp)
                 if to_timestamp is not None
                 else None,
+                "mapId": map_id,
+                "mapName": map_name,
+                "mapKind": map_kind,
             },
             request_options=request_options,
         )
@@ -2556,392 +6291,21 @@ class AsyncRawTopicsClient:
             body=_response_json,
         )
 
-    async def list_rules(
-        self,
-        *,
-        filter: typing.Optional[str] = None,
-        page: typing.Optional[int] = None,
-        limit: typing.Optional[int] = None,
-        request_options: typing.Optional[RequestOptions] = None,
-    ) -> AsyncHttpResponse[TopicRuleList]:
-        """
-        Unstable: Topics is in public beta. The shape may change without notice.
-
-        List the project's Topics rules. A rule selects traces with an
-        observation filter and a sampling rate, runs the facets in `facetIds`
-        and keeps its own live topic map.
-
-        `filter` is a JSON array of filter conditions combined with AND.
-        String matching is case-insensitive. Columns: `id` (stringOptions),
-        `name` (string, stringOptions).
-
-        Parameters
-        ----------
-        filter : typing.Optional[str]
-            JSON array of filter conditions, for example `[{"type":"string","column":"name","operator":"contains","value":"support"}]`.
-
-        page : typing.Optional[int]
-            1-based page number. Defaults to `1`.
-
-        limit : typing.Optional[int]
-            Maximum number of items per page. Defaults to `50`, at most `100`.
-
-        request_options : typing.Optional[RequestOptions]
-            Request-specific configuration.
-
-        Returns
-        -------
-        AsyncHttpResponse[TopicRuleList]
-        """
-        _response = await self._client_wrapper.httpx_client.request(
-            "api/public/unstable/topic-rules",
-            method="GET",
-            params={
-                "filter": filter,
-                "page": page,
-                "limit": limit,
-            },
-            request_options=request_options,
-        )
-        try:
-            if 200 <= _response.status_code < 300:
-                _data = typing.cast(
-                    TopicRuleList,
-                    parse_obj_as(
-                        type_=TopicRuleList,  # type: ignore
-                        object_=_response.json(),
-                    ),
-                )
-                return AsyncHttpResponse(response=_response, data=_data)
-            if _response.status_code == 400:
-                raise BadRequestError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        PublicApiError,
-                        parse_obj_as(
-                            type_=PublicApiError,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 401:
-                raise unstable_errors_errors_unauthorized_error_UnauthorizedError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        PublicApiError,
-                        parse_obj_as(
-                            type_=PublicApiError,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 403:
-                raise unstable_errors_errors_access_denied_error_AccessDeniedError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        PublicApiError,
-                        parse_obj_as(
-                            type_=PublicApiError,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 404:
-                raise unstable_errors_errors_not_found_error_NotFoundError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        PublicApiError,
-                        parse_obj_as(
-                            type_=PublicApiError,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 405:
-                raise unstable_errors_errors_method_not_allowed_error_MethodNotAllowedError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        PublicApiError,
-                        parse_obj_as(
-                            type_=PublicApiError,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 429:
-                raise TooManyRequestsError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        PublicApiError,
-                        parse_obj_as(
-                            type_=PublicApiError,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 500:
-                raise InternalServerError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        PublicApiError,
-                        parse_obj_as(
-                            type_=PublicApiError,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 400:
-                raise Error(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        typing.Any,
-                        parse_obj_as(
-                            type_=typing.Any,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 401:
-                raise commons_errors_unauthorized_error_UnauthorizedError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        typing.Any,
-                        parse_obj_as(
-                            type_=typing.Any,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 403:
-                raise commons_errors_access_denied_error_AccessDeniedError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        typing.Any,
-                        parse_obj_as(
-                            type_=typing.Any,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 405:
-                raise commons_errors_method_not_allowed_error_MethodNotAllowedError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        typing.Any,
-                        parse_obj_as(
-                            type_=typing.Any,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 404:
-                raise commons_errors_not_found_error_NotFoundError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        typing.Any,
-                        parse_obj_as(
-                            type_=typing.Any,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            _response_json = _response.json()
-        except JSONDecodeError:
-            raise ApiError(
-                status_code=_response.status_code,
-                headers=dict(_response.headers),
-                body=_response.text,
-            )
-        raise ApiError(
-            status_code=_response.status_code,
-            headers=dict(_response.headers),
-            body=_response_json,
-        )
-
-    async def get_rule(
-        self, rule_id: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> AsyncHttpResponse[TopicRule]:
-        """
-        Unstable: Topics is in public beta. The shape may change without notice.
-
-        Get one Topics rule by id.
-
-        Parameters
-        ----------
-        rule_id : str
-
-        request_options : typing.Optional[RequestOptions]
-            Request-specific configuration.
-
-        Returns
-        -------
-        AsyncHttpResponse[TopicRule]
-        """
-        _response = await self._client_wrapper.httpx_client.request(
-            f"api/public/unstable/topic-rules/{jsonable_encoder(rule_id)}",
-            method="GET",
-            request_options=request_options,
-        )
-        try:
-            if 200 <= _response.status_code < 300:
-                _data = typing.cast(
-                    TopicRule,
-                    parse_obj_as(
-                        type_=TopicRule,  # type: ignore
-                        object_=_response.json(),
-                    ),
-                )
-                return AsyncHttpResponse(response=_response, data=_data)
-            if _response.status_code == 400:
-                raise BadRequestError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        PublicApiError,
-                        parse_obj_as(
-                            type_=PublicApiError,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 401:
-                raise unstable_errors_errors_unauthorized_error_UnauthorizedError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        PublicApiError,
-                        parse_obj_as(
-                            type_=PublicApiError,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 403:
-                raise unstable_errors_errors_access_denied_error_AccessDeniedError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        PublicApiError,
-                        parse_obj_as(
-                            type_=PublicApiError,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 404:
-                raise unstable_errors_errors_not_found_error_NotFoundError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        PublicApiError,
-                        parse_obj_as(
-                            type_=PublicApiError,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 405:
-                raise unstable_errors_errors_method_not_allowed_error_MethodNotAllowedError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        PublicApiError,
-                        parse_obj_as(
-                            type_=PublicApiError,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 429:
-                raise TooManyRequestsError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        PublicApiError,
-                        parse_obj_as(
-                            type_=PublicApiError,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 500:
-                raise InternalServerError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        PublicApiError,
-                        parse_obj_as(
-                            type_=PublicApiError,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 400:
-                raise Error(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        typing.Any,
-                        parse_obj_as(
-                            type_=typing.Any,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 401:
-                raise commons_errors_unauthorized_error_UnauthorizedError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        typing.Any,
-                        parse_obj_as(
-                            type_=typing.Any,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 403:
-                raise commons_errors_access_denied_error_AccessDeniedError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        typing.Any,
-                        parse_obj_as(
-                            type_=typing.Any,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 405:
-                raise commons_errors_method_not_allowed_error_MethodNotAllowedError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        typing.Any,
-                        parse_obj_as(
-                            type_=typing.Any,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            if _response.status_code == 404:
-                raise commons_errors_not_found_error_NotFoundError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        typing.Any,
-                        parse_obj_as(
-                            type_=typing.Any,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            _response_json = _response.json()
-        except JSONDecodeError:
-            raise ApiError(
-                status_code=_response.status_code,
-                headers=dict(_response.headers),
-                body=_response.text,
-            )
-        raise ApiError(
-            status_code=_response.status_code,
-            headers=dict(_response.headers),
-            body=_response_json,
-        )
-
     async def list_summaries(
         self,
         *,
         from_timestamp: typing.Optional[dt.datetime] = None,
         to_timestamp: typing.Optional[dt.datetime] = None,
+        map_id: typing.Optional[str] = None,
+        map_name: typing.Optional[str] = None,
+        map_kind: typing.Optional[TopicMapKind] = None,
+        facet_id: typing.Optional[str] = None,
+        facet_name: typing.Optional[str] = None,
+        topic_stable_id: typing.Optional[str] = None,
+        topic_name: typing.Optional[str] = None,
+        trace_id: typing.Optional[str] = None,
+        state: typing.Optional[str] = None,
+        assignment_status: typing.Optional[str] = None,
         filter: typing.Optional[str] = None,
         truncate_summaries: typing.Optional[bool] = None,
         order_by: typing.Optional[TopicResultsOrderBy] = None,
@@ -2953,49 +6317,70 @@ class AsyncRawTopicsClient:
         Unstable: Topics is in public beta. The shape may change without notice.
 
         List the current Topics summary per trace and facet: what the trace
-        is about from the facet's perspective. Summaries are shared by all
-        rules. A trace that was re-summarized lists only its latest summary.
+        is about from the facet's perspective. A trace that was re-summarized
+        lists only its latest summary.
 
-        The window applies to the trace start time. It defaults to the last
-        7 days and can span at most 30 days, starting no earlier than the
-        plan's data access window. Without `fromTimestamp` and `toTimestamp`,
-        a `traceId` `any of` filter reads the listed traces at their own start
-        time within the last 93 days. Rows are ordered by trace start time.
+        The window applies to the trace start time. It defaults to the last 7
+        days for live maps (at most 30 days, floored by the plan's data access
+        window) or each snapshot's fixed window when querying snapshots.
+        Without `fromTimestamp` and `toTimestamp`, a `traceId` filter reads
+        the listed traces at their own start time within the last 93 days.
+        Without timestamps, matched maps must share one window; maps with
+        different windows (for example several snapshots) return 400
+        `invalid_query` with the candidate `mapId`s. `mapName` and `mapKind`
+        match at most the newest 100 snapshots; pass `mapId` for older ones.
 
         Each request scans a bounded number of candidate rows. A page shorter
         than `limit` (even an empty one) with a `meta.cursor` does not
         indicate completion; continue with the cursor until it is null.
 
-        Only active facets (attached to a Topics rule, or all facets if the
-        project has no rule) are read. Traces Topics never processed are not
-        listed.
-
-        `filter` is a JSON array of filter conditions combined with AND, with
-        at most 100 `traceId` values. Columns: `traceId`, `facetId`, `facetName`, `ruleId`, `environment`
-        (stringOptions), `timestamp`, `createdAt` (datetime), `state`,
+        Top-level query parameters (`mapId`, `mapName`, `mapKind`, `facetId`,
+        `facetName`, `topicStableId`, `topicName`, `traceId`, `state`,
+        `assignmentStatus`) are ANDed with `filter`. `filter` is a JSON array
+        of filter conditions combined with AND, with at most 100 `traceId`
+        values. Columns: `traceId`, `mapId`, `mapKind`, `mapName`, `facetId`,
+        `facetName`, `environment` (stringOptions; `mapName` also supports
+        string), `timestamp`, `createdAt` (datetime), `state`,
         `topicStableId`, `topicName` (stringOptions), `assignmentStatus`
-        (stringOptions, `any of` only). An unknown `topicName` matches nothing under `any of`
-        and is ignored under `none of`.
-
-        `state` values: `complete` (summarized), `not_applicable` (the facet
-        does not apply to the trace), `insufficient_input` (too little input
-        to summarize), `empty_input` (no usable text in the trace),
-        `input_too_large` (trace text exceeded the Topics input limit).
-        `assignmentStatus` values: `assigned`, `outlier` (no
-        topic fits), `awaiting_map` (summarized, not yet assigned).
-
-        Common questions:
-        - Summaries of specific traces: `traceId` `any of` the trace ids.
-        - Summaries of a topic's traces: `topicStableId` or `topicName`.
-        - Traces without a topic yet: `assignmentStatus` `any of` `["awaiting_map", "outlier"]`.
+        (stringOptions, `any of` only).
 
         Parameters
         ----------
         from_timestamp : typing.Optional[dt.datetime]
-            Start of the window (trace start time, inclusive). Defaults to 7 days before `toTimestamp`.
+            Start of the window (trace start time, inclusive). Defaults to 7 days before `toTimestamp` for live maps, or the snapshot's fixed window.
 
         to_timestamp : typing.Optional[dt.datetime]
-            End of the window (trace start time, exclusive). Defaults to now.
+            End of the window (trace start time, exclusive). Defaults to now for live maps, or the snapshot's fixed window.
+
+        map_id : typing.Optional[str]
+            Scope to a specific topic map (`live_<id>` or `snapshot_<id>`).
+
+        map_name : typing.Optional[str]
+            Scope by map name (case-insensitive). Searches both live maps and snapshots.
+
+        map_kind : typing.Optional[TopicMapKind]
+            Scope by map kind (`live` or `snapshot`).
+
+        facet_id : typing.Optional[str]
+            Filter to a specific facet id.
+
+        facet_name : typing.Optional[str]
+            Filter by facet name (case-insensitive).
+
+        topic_stable_id : typing.Optional[str]
+            Filter to a specific topic stable id.
+
+        topic_name : typing.Optional[str]
+            Filter by topic name (case-insensitive).
+
+        trace_id : typing.Optional[str]
+            Filter to a specific trace id.
+
+        state : typing.Optional[str]
+            Filter by summary state (`complete`, `not_applicable`, `insufficient_input`, `empty_input`, `input_too_large`).
+
+        assignment_status : typing.Optional[str]
+            Filter by assignment status (`assigned`, `outlier`, `awaiting_map`).
 
         filter : typing.Optional[str]
             JSON array of filter conditions, for example `[{"type":"stringOptions","column":"traceId","operator":"any of","value":["<trace id>"]}]`.
@@ -3029,6 +6414,16 @@ class AsyncRawTopicsClient:
                 "toTimestamp": serialize_datetime(to_timestamp)
                 if to_timestamp is not None
                 else None,
+                "mapId": map_id,
+                "mapName": map_name,
+                "mapKind": map_kind,
+                "facetId": facet_id,
+                "facetName": facet_name,
+                "topicStableId": topic_stable_id,
+                "topicName": topic_name,
+                "traceId": trace_id,
+                "state": state,
+                "assignmentStatus": assignment_status,
                 "filter": filter,
                 "truncateSummaries": truncate_summaries,
                 "orderBy": order_by,
@@ -3197,6 +6592,15 @@ class AsyncRawTopicsClient:
         *,
         from_timestamp: typing.Optional[dt.datetime] = None,
         to_timestamp: typing.Optional[dt.datetime] = None,
+        map_id: typing.Optional[str] = None,
+        map_name: typing.Optional[str] = None,
+        map_kind: typing.Optional[TopicMapKind] = None,
+        facet_id: typing.Optional[str] = None,
+        facet_name: typing.Optional[str] = None,
+        topic_stable_id: typing.Optional[str] = None,
+        topic_name: typing.Optional[str] = None,
+        trace_id: typing.Optional[str] = None,
+        status: typing.Optional[str] = None,
         filter: typing.Optional[str] = None,
         order_by: typing.Optional[TopicResultsOrderBy] = None,
         limit: typing.Optional[int] = None,
@@ -3206,43 +6610,69 @@ class AsyncRawTopicsClient:
         """
         Unstable: Topics is in public beta. The shape may change without notice.
 
-        List the current topic per trace, facet and rule on each rule's live
-        map: `assigned` with its topic, or `outlier` when no topic fits.
-        Summarized traces that are not assigned yet are not listed; find
-        them through `GET /topic-summaries` with `assignmentStatus`.
+        List the current topic assignment per trace, facet, and map:
+        `assigned` with its topic, or `outlier` when no topic fits. Defaults
+        to all live maps unless `mapId`, `mapName`, or `mapKind` targets a
+        snapshot. Summarized traces that are not assigned yet are not listed;
+        find them through `GET /topic-summaries` with `assignmentStatus`.
 
-        The window applies to the trace start time. It defaults to the last
-        7 days and can span at most 30 days, starting no earlier than the
-        plan's data access window. Without `fromTimestamp` and `toTimestamp`,
-        a `traceId` `any of` filter reads the listed traces at their own start
-        time within the last 93 days. Rows are ordered by trace start time.
+        The window applies to the trace start time. It defaults to the last 7
+        days for live maps (at most 30 days, floored by the plan's data access
+        window) or each snapshot's fixed window when querying snapshots.
+        Without `fromTimestamp` and `toTimestamp`, a `traceId` filter reads
+        the listed traces at their own start time within the last 93 days.
+        Without timestamps, matched maps must share one window; maps with
+        different windows (for example several snapshots) return 400
+        `invalid_query` with the candidate `mapId`s. `mapName` and `mapKind`
+        match at most the newest 100 snapshots; pass `mapId` for older ones.
 
         Each request scans a bounded number of candidate rows. A page shorter
         than `limit` (even an empty one) with a `meta.cursor` does not
         indicate completion; continue with the cursor until it is null.
 
-        Only active facets (attached to a Topics rule, or all facets if the
-        project has no rule) are read. Traces Topics never processed are not
-        listed.
-
-        `filter` is a JSON array of filter conditions combined with AND, with
-        at most 100 `traceId` values. Columns: `traceId`, `facetId`, `facetName`, `ruleId`, `environment`,
-        `topicStableId`, `topicName` (stringOptions), `status` (stringOptions,
-        `any of` only: `assigned`, `outlier`), `timestamp`, `createdAt` (datetime). An
-        unknown `topicName` matches nothing under `any of` and is ignored
-        under `none of`.
-
-        Common questions:
-        - Topics of specific traces: `traceId` `any of` the trace ids.
-        - Traces in a topic: `topicStableId` or `topicName`.
+        Top-level query parameters (`mapId`, `mapName`, `mapKind`, `facetId`,
+        `facetName`, `topicStableId`, `topicName`, `traceId`, `status`) are
+        ANDed with `filter`. `filter` is a JSON array of filter conditions
+        combined with AND, with at most 100 `traceId` values. Columns:
+        `traceId`, `mapId`, `mapKind`, `mapName`, `facetId`, `facetName`,
+        `environment`, `topicStableId`, `topicName` (stringOptions; `mapName`
+        also supports string), `status` (stringOptions, `any of` only:
+        `assigned`, `outlier`), `timestamp`, `createdAt` (datetime).
 
         Parameters
         ----------
         from_timestamp : typing.Optional[dt.datetime]
-            Start of the window (trace start time, inclusive). Defaults to 7 days before `toTimestamp`.
+            Start of the window (trace start time, inclusive). Defaults to 7 days before `toTimestamp` for live maps, or the snapshot's fixed window.
 
         to_timestamp : typing.Optional[dt.datetime]
-            End of the window (trace start time, exclusive). Defaults to now.
+            End of the window (trace start time, exclusive). Defaults to now for live maps, or the snapshot's fixed window.
+
+        map_id : typing.Optional[str]
+            Scope to a specific topic map (`live_<id>` or `snapshot_<id>`).
+
+        map_name : typing.Optional[str]
+            Scope by map name (case-insensitive). Searches both live maps and snapshots.
+
+        map_kind : typing.Optional[TopicMapKind]
+            Scope by map kind (`live` or `snapshot`).
+
+        facet_id : typing.Optional[str]
+            Filter to a specific facet id.
+
+        facet_name : typing.Optional[str]
+            Filter by facet name (case-insensitive).
+
+        topic_stable_id : typing.Optional[str]
+            Filter to a specific topic stable id.
+
+        topic_name : typing.Optional[str]
+            Filter by topic name (case-insensitive).
+
+        trace_id : typing.Optional[str]
+            Filter to a specific trace id.
+
+        status : typing.Optional[str]
+            Filter by assignment status (`assigned` or `outlier`).
 
         filter : typing.Optional[str]
             JSON array of filter conditions, for example `[{"type":"stringOptions","column":"topicName","operator":"any of","value":["Refunds"]}]`.
@@ -3273,6 +6703,15 @@ class AsyncRawTopicsClient:
                 "toTimestamp": serialize_datetime(to_timestamp)
                 if to_timestamp is not None
                 else None,
+                "mapId": map_id,
+                "mapName": map_name,
+                "mapKind": map_kind,
+                "facetId": facet_id,
+                "facetName": facet_name,
+                "topicStableId": topic_stable_id,
+                "topicName": topic_name,
+                "traceId": trace_id,
+                "status": status,
                 "filter": filter,
                 "orderBy": order_by,
                 "limit": limit,

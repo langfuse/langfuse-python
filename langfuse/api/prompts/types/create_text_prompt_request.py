@@ -20,12 +20,12 @@ class CreateTextPromptRequest(UniversalBaseModel):
     type: typing.Optional[CreateTextPromptType] = None
     labels: typing.Optional[typing.List[str]] = pydantic.Field(default=None)
     """
-    List of deployment labels of this prompt version.
+    List of deployment labels of this prompt version. At most 4000 labels, counting the "latest" label Langfuse adds.
     """
 
     tags: typing.Optional[typing.List[str]] = pydantic.Field(default=None)
     """
-    List of tags to apply to all versions of this prompt.
+    List of tags to apply to all versions of this prompt. At most 200 tags.
     """
 
     commit_message: typing_extensions.Annotated[

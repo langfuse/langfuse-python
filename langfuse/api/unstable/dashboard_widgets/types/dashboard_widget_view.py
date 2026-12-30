@@ -12,6 +12,7 @@ class DashboardWidgetView(enum.StrEnum):
     SCORES_NUMERIC = "scores-numeric"
     SCORES_BOOLEAN = "scores-boolean"
     SCORES_CATEGORICAL = "scores-categorical"
+    BILLABLE_UNITS = "billable-units"
 
     def visit(
         self,
@@ -19,6 +20,7 @@ class DashboardWidgetView(enum.StrEnum):
         scores_numeric: typing.Callable[[], T_Result],
         scores_boolean: typing.Callable[[], T_Result],
         scores_categorical: typing.Callable[[], T_Result],
+        billable_units: typing.Callable[[], T_Result],
     ) -> T_Result:
         if self is DashboardWidgetView.OBSERVATIONS:
             return observations()
@@ -28,3 +30,5 @@ class DashboardWidgetView(enum.StrEnum):
             return scores_boolean()
         if self is DashboardWidgetView.SCORES_CATEGORICAL:
             return scores_categorical()
+        if self is DashboardWidgetView.BILLABLE_UNITS:
+            return billable_units()

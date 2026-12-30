@@ -10,11 +10,11 @@
 [![YC W23](https://img.shields.io/badge/Y%20Combinator-W23-orange?style=flat-square)](https://www.ycombinator.com/companies/langfuse)
 
 > [!IMPORTANT]
-> The SDK was rewritten in v4 and released in March 2026. Refer to the [v4 migration guide](https://langfuse.com/docs/observability/sdk/upgrade-path/python-v3-to-v4) for instructions on updating your code.
+> Python SDK v5 is the current major version. v4 was the rewrite released in March 2026. Refer to the [v4 to v5 migration guide](https://langfuse.com/docs/observability/sdk/upgrade-path/python-v4-to-v5) for instructions on updating your code. v5 needs Python 3.11 or newer and Langfuse Cloud or self-hosted Langfuse 4.59.0 or newer.
 >
-> **This is the latest Langfuse Python SDK (v4, OpenTelemetry).** The legacy v2 client API (`trace()`, `span()`, `generation()`, `api.trace.list`) is **deprecated**. Do **not** use it for new instrumentation.
+> **This is the latest Langfuse Python SDK (v5, OpenTelemetry).** The legacy v2 client API (`trace()`, `span()`, `generation()`, `api.trace.list`) is **deprecated**. Do **not** use it for new instrumentation.
 >
-> **Latest Python SDK (OpenTelemetry):** `pip install langfuse`. Use `get_client()` + `start_as_current_observation` / `@observe`. Prompts/datasets/scores: the same `langfuse` package. Docs: https://langfuse.com/docs/observability/sdk/overview. Upgrade: [v2 to v3](https://langfuse.com/docs/observability/sdk/upgrade-path/python-v2-to-v3), [v3 to v4](https://langfuse.com/docs/observability/sdk/upgrade-path/python-v3-to-v4).
+> **Latest Python SDK (OpenTelemetry):** `pip install langfuse`. Use `get_client()` + `start_as_current_observation` / `@observe`. Prompts/datasets/scores: the same `langfuse` package. Docs: https://langfuse.com/docs/observability/sdk/overview. Upgrade: [v2 to v3](https://langfuse.com/docs/observability/sdk/upgrade-path/python-v2-to-v3), [v3 to v4](https://langfuse.com/docs/observability/sdk/upgrade-path/python-v3-to-v4), [v4 to v5](https://langfuse.com/docs/observability/sdk/upgrade-path/python-v4-to-v5).
 >
 > Query traces with [Observations API v2](https://langfuse.com/docs/api-and-data-platform/features/observations-api) (`GET /api/public/v2/observations`, [API reference](https://api.reference.langfuse.com/#tag/observationsv2)), not `GET /api/public/traces` / `api.trace.list`.
 >
@@ -54,10 +54,15 @@ with langfuse.start_as_current_observation(as_type="span", name="process-request
 langfuse.flush()
 ```
 
+## AI Gateway
+
+The [Langfuse AI Gateway](https://langfuse.com/docs/gateway/overview) is a separate part of Langfuse that holds your provider keys, enforces budgets, rate limits, and model access, and logs every call as a trace. You use it by pointing your existing provider SDK or coding agent at the gateway, see [Send your first request](https://langfuse.com/docs/gateway/get-started/first-request).
+
 ## Docs
 
 - SDK guide: https://langfuse.com/docs/observability/sdk/overview
 - Full documentation: https://langfuse.com/docs
+- AI Gateway: https://langfuse.com/docs/gateway/overview
 - Machine-readable docs index (for AI agents): https://langfuse.com/llms.txt
 - API reference of this package: https://python.reference.langfuse.com
 - REST API reference (Observations API v2, Metrics API v2, Scores API v3): https://api.reference.langfuse.com

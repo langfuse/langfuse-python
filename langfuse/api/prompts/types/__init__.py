@@ -21,6 +21,9 @@ if typing.TYPE_CHECKING:
     from .prompt import Prompt, Prompt_Chat, Prompt_Text
     from .prompt_meta import PromptMeta
     from .prompt_meta_list_response import PromptMetaListResponse
+    from .prompt_meta_list_v3meta import PromptMetaListV3Meta
+    from .prompt_meta_list_v3response import PromptMetaListV3Response
+    from .prompt_meta_v3 import PromptMetaV3
     from .prompt_type import PromptType
     from .text_prompt import TextPrompt
 _dynamic_imports: typing.Dict[str, str] = {
@@ -39,6 +42,9 @@ _dynamic_imports: typing.Dict[str, str] = {
     "Prompt": ".prompt",
     "PromptMeta": ".prompt_meta",
     "PromptMetaListResponse": ".prompt_meta_list_response",
+    "PromptMetaListV3Meta": ".prompt_meta_list_v3meta",
+    "PromptMetaListV3Response": ".prompt_meta_list_v3response",
+    "PromptMetaV3": ".prompt_meta_v3",
     "PromptType": ".prompt_type",
     "Prompt_Chat": ".prompt",
     "Prompt_Text": ".prompt",
@@ -89,6 +95,9 @@ __all__ = [
     "Prompt",
     "PromptMeta",
     "PromptMetaListResponse",
+    "PromptMetaListV3Meta",
+    "PromptMetaListV3Response",
+    "PromptMetaV3",
     "PromptType",
     "Prompt_Chat",
     "Prompt_Text",

@@ -7,38 +7,82 @@ from importlib import import_module
 
 if typing.TYPE_CHECKING:
     from .create_dashboard_widget_request import CreateDashboardWidgetRequest
+    from .dashboard_markdown_config import DashboardMarkdownConfig
+    from .dashboard_multi_query_config import DashboardMultiQueryConfig
+    from .dashboard_multi_query_display import DashboardMultiQueryDisplay
+    from .dashboard_multi_query_formula import DashboardMultiQueryFormula
+    from .dashboard_multi_query_formula_format import DashboardMultiQueryFormulaFormat
+    from .dashboard_multi_query_metric import DashboardMultiQueryMetric
+    from .dashboard_multi_query_order import DashboardMultiQueryOrder
+    from .dashboard_multi_query_sort_direction import DashboardMultiQuerySortDirection
+    from .dashboard_multi_query_tab_metric import DashboardMultiQueryTabMetric
+    from .dashboard_multi_query_tab_source import DashboardMultiQueryTabSource
+    from .dashboard_time_buckets import DashboardTimeBuckets
     from .dashboard_widget import DashboardWidget
     from .dashboard_widget_chart_config import DashboardWidgetChartConfig
     from .dashboard_widget_chart_config_input import DashboardWidgetChartConfigInput
+    from .dashboard_widget_chart_threshold import DashboardWidgetChartThreshold
     from .dashboard_widget_chart_type import DashboardWidgetChartType
     from .dashboard_widget_default_sort import DashboardWidgetDefaultSort
     from .dashboard_widget_dimension import DashboardWidgetDimension
     from .dashboard_widget_filter import DashboardWidgetFilter
     from .dashboard_widget_list import DashboardWidgetList
+    from .dashboard_widget_metadata import DashboardWidgetMetadata
     from .dashboard_widget_metric import DashboardWidgetMetric
     from .dashboard_widget_metric_aggregation import DashboardWidgetMetricAggregation
+    from .dashboard_widget_read import DashboardWidgetRead
     from .dashboard_widget_sort_order import DashboardWidgetSortOrder
+    from .dashboard_widget_threshold_operator import DashboardWidgetThresholdOperator
     from .dashboard_widget_view import DashboardWidgetView
     from .dashboard_widget_view_with_legacy import DashboardWidgetViewWithLegacy
+    from .dashboard_widget_y_scale import DashboardWidgetYScale
     from .delete_dashboard_widget_response import DeleteDashboardWidgetResponse
+    from .invalid_dashboard_widget import InvalidDashboardWidget
+    from .markdown_widget import MarkdownWidget
+    from .multi_query_widget import MultiQueryWidget
     from .update_dashboard_widget_request import UpdateDashboardWidgetRequest
+    from .widget_definition import WidgetDefinition
+    from .widget_query_view import WidgetQueryView
+    from .widget_schema_version import WidgetSchemaVersion
 _dynamic_imports: typing.Dict[str, str] = {
     "CreateDashboardWidgetRequest": ".create_dashboard_widget_request",
+    "DashboardMarkdownConfig": ".dashboard_markdown_config",
+    "DashboardMultiQueryConfig": ".dashboard_multi_query_config",
+    "DashboardMultiQueryDisplay": ".dashboard_multi_query_display",
+    "DashboardMultiQueryFormula": ".dashboard_multi_query_formula",
+    "DashboardMultiQueryFormulaFormat": ".dashboard_multi_query_formula_format",
+    "DashboardMultiQueryMetric": ".dashboard_multi_query_metric",
+    "DashboardMultiQueryOrder": ".dashboard_multi_query_order",
+    "DashboardMultiQuerySortDirection": ".dashboard_multi_query_sort_direction",
+    "DashboardMultiQueryTabMetric": ".dashboard_multi_query_tab_metric",
+    "DashboardMultiQueryTabSource": ".dashboard_multi_query_tab_source",
+    "DashboardTimeBuckets": ".dashboard_time_buckets",
     "DashboardWidget": ".dashboard_widget",
     "DashboardWidgetChartConfig": ".dashboard_widget_chart_config",
     "DashboardWidgetChartConfigInput": ".dashboard_widget_chart_config_input",
+    "DashboardWidgetChartThreshold": ".dashboard_widget_chart_threshold",
     "DashboardWidgetChartType": ".dashboard_widget_chart_type",
     "DashboardWidgetDefaultSort": ".dashboard_widget_default_sort",
     "DashboardWidgetDimension": ".dashboard_widget_dimension",
     "DashboardWidgetFilter": ".dashboard_widget_filter",
     "DashboardWidgetList": ".dashboard_widget_list",
+    "DashboardWidgetMetadata": ".dashboard_widget_metadata",
     "DashboardWidgetMetric": ".dashboard_widget_metric",
     "DashboardWidgetMetricAggregation": ".dashboard_widget_metric_aggregation",
+    "DashboardWidgetRead": ".dashboard_widget_read",
     "DashboardWidgetSortOrder": ".dashboard_widget_sort_order",
+    "DashboardWidgetThresholdOperator": ".dashboard_widget_threshold_operator",
     "DashboardWidgetView": ".dashboard_widget_view",
     "DashboardWidgetViewWithLegacy": ".dashboard_widget_view_with_legacy",
+    "DashboardWidgetYScale": ".dashboard_widget_y_scale",
     "DeleteDashboardWidgetResponse": ".delete_dashboard_widget_response",
+    "InvalidDashboardWidget": ".invalid_dashboard_widget",
+    "MarkdownWidget": ".markdown_widget",
+    "MultiQueryWidget": ".multi_query_widget",
     "UpdateDashboardWidgetRequest": ".update_dashboard_widget_request",
+    "WidgetDefinition": ".widget_definition",
+    "WidgetQueryView": ".widget_query_view",
+    "WidgetSchemaVersion": ".widget_schema_version",
 }
 
 
@@ -71,19 +115,41 @@ def __dir__():
 
 __all__ = [
     "CreateDashboardWidgetRequest",
+    "DashboardMarkdownConfig",
+    "DashboardMultiQueryConfig",
+    "DashboardMultiQueryDisplay",
+    "DashboardMultiQueryFormula",
+    "DashboardMultiQueryFormulaFormat",
+    "DashboardMultiQueryMetric",
+    "DashboardMultiQueryOrder",
+    "DashboardMultiQuerySortDirection",
+    "DashboardMultiQueryTabMetric",
+    "DashboardMultiQueryTabSource",
+    "DashboardTimeBuckets",
     "DashboardWidget",
     "DashboardWidgetChartConfig",
     "DashboardWidgetChartConfigInput",
+    "DashboardWidgetChartThreshold",
     "DashboardWidgetChartType",
     "DashboardWidgetDefaultSort",
     "DashboardWidgetDimension",
     "DashboardWidgetFilter",
     "DashboardWidgetList",
+    "DashboardWidgetMetadata",
     "DashboardWidgetMetric",
     "DashboardWidgetMetricAggregation",
+    "DashboardWidgetRead",
     "DashboardWidgetSortOrder",
+    "DashboardWidgetThresholdOperator",
     "DashboardWidgetView",
     "DashboardWidgetViewWithLegacy",
+    "DashboardWidgetYScale",
     "DeleteDashboardWidgetResponse",
+    "InvalidDashboardWidget",
+    "MarkdownWidget",
+    "MultiQueryWidget",
     "UpdateDashboardWidgetRequest",
+    "WidgetDefinition",
+    "WidgetQueryView",
+    "WidgetSchemaVersion",
 ]

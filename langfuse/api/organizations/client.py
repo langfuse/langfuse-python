@@ -32,13 +32,19 @@ class OrganizationsClient:
         return self._raw_client
 
     def get_organization_memberships(
-        self, *, request_options: typing.Optional[RequestOptions] = None
+        self,
+        *,
+        email: typing.Optional[str] = None,
+        request_options: typing.Optional[RequestOptions] = None,
     ) -> MembershipsResponse:
         """
         Get all memberships for the organization associated with the API key (requires organization-scoped API key)
 
         Parameters
         ----------
+        email : typing.Optional[str]
+            Only return the membership of the user with this email (case-insensitive). Returns an empty list if no member of the organization matches.
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -61,7 +67,7 @@ class OrganizationsClient:
         client.organizations.get_organization_memberships()
         """
         _response = self._raw_client.get_organization_memberships(
-            request_options=request_options
+            email=email, request_options=request_options
         )
         return _response.data
 
@@ -370,13 +376,19 @@ class AsyncOrganizationsClient:
         return self._raw_client
 
     async def get_organization_memberships(
-        self, *, request_options: typing.Optional[RequestOptions] = None
+        self,
+        *,
+        email: typing.Optional[str] = None,
+        request_options: typing.Optional[RequestOptions] = None,
     ) -> MembershipsResponse:
         """
         Get all memberships for the organization associated with the API key (requires organization-scoped API key)
 
         Parameters
         ----------
+        email : typing.Optional[str]
+            Only return the membership of the user with this email (case-insensitive). Returns an empty list if no member of the organization matches.
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -407,7 +419,7 @@ class AsyncOrganizationsClient:
         asyncio.run(main())
         """
         _response = await self._raw_client.get_organization_memberships(
-            request_options=request_options
+            email=email, request_options=request_options
         )
         return _response.data
 

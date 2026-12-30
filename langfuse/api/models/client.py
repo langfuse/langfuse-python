@@ -4,6 +4,7 @@ import datetime as dt
 import typing
 
 from ..commons.types.model import Model
+from ..commons.types.model_scope import ModelScope
 from ..commons.types.model_usage_unit import ModelUsageUnit
 from ..commons.types.pricing_tier_input import PricingTierInput
 from ..core.client_wrapper import AsyncClientWrapper, SyncClientWrapper
@@ -156,7 +157,7 @@ class ModelsClient:
         request_options: typing.Optional[RequestOptions] = None,
     ) -> Model:
         """
-        Create or replace a project-owned model using its id. Built-in models cannot be modified.
+        Create or replace a project-owned model using its id. Organization and built-in models cannot be modified; targeting an organization model returns 403.
 
         Parameters
         ----------
@@ -257,6 +258,7 @@ class ModelsClient:
         *,
         page: typing.Optional[int] = None,
         limit: typing.Optional[int] = None,
+        scope: typing.Optional[ModelScope] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> PaginatedModels:
         """
@@ -269,6 +271,9 @@ class ModelsClient:
 
         limit : typing.Optional[int]
             limit of items per page
+
+        scope : typing.Optional[ModelScope]
+            Filter models by scope (`PROJECT`, `ORGANIZATION`, or `LANGFUSE`). Returns all visible scopes when omitted.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -292,7 +297,7 @@ class ModelsClient:
         client.models.list()
         """
         _response = self._raw_client.list(
-            page=page, limit=limit, request_options=request_options
+            page=page, limit=limit, scope=scope, request_options=request_options
         )
         return _response.data
 
@@ -336,7 +341,7 @@ class ModelsClient:
         self, id: str, *, request_options: typing.Optional[RequestOptions] = None
     ) -> None:
         """
-        Delete a model. Cannot delete models managed by Langfuse. You can create your own definition with the same modelName to override the definition though.
+        Delete a project-owned model. Cannot delete organization models (returns 403) or models managed by Langfuse. You can create your own definition with the same modelName to override the definition though.
 
         Parameters
         ----------
@@ -517,7 +522,7 @@ class AsyncModelsClient:
         request_options: typing.Optional[RequestOptions] = None,
     ) -> Model:
         """
-        Create or replace a project-owned model using its id. Built-in models cannot be modified.
+        Create or replace a project-owned model using its id. Organization and built-in models cannot be modified; targeting an organization model returns 403.
 
         Parameters
         ----------
@@ -626,6 +631,7 @@ class AsyncModelsClient:
         *,
         page: typing.Optional[int] = None,
         limit: typing.Optional[int] = None,
+        scope: typing.Optional[ModelScope] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> PaginatedModels:
         """
@@ -638,6 +644,9 @@ class AsyncModelsClient:
 
         limit : typing.Optional[int]
             limit of items per page
+
+        scope : typing.Optional[ModelScope]
+            Filter models by scope (`PROJECT`, `ORGANIZATION`, or `LANGFUSE`). Returns all visible scopes when omitted.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -669,7 +678,7 @@ class AsyncModelsClient:
         asyncio.run(main())
         """
         _response = await self._raw_client.list(
-            page=page, limit=limit, request_options=request_options
+            page=page, limit=limit, scope=scope, request_options=request_options
         )
         return _response.data
 
@@ -721,7 +730,7 @@ class AsyncModelsClient:
         self, id: str, *, request_options: typing.Optional[RequestOptions] = None
     ) -> None:
         """
-        Delete a model. Cannot delete models managed by Langfuse. You can create your own definition with the same modelName to override the definition though.
+        Delete a project-owned model. Cannot delete organization models (returns 403) or models managed by Langfuse. You can create your own definition with the same modelName to override the definition though.
 
         Parameters
         ----------

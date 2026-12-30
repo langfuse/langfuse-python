@@ -3,7 +3,9 @@
 import typing
 
 import pydantic
+import typing_extensions
 from ....core.pydantic_utilities import UniversalBaseModel
+from ....core.serialization import FieldMetadata
 from ...dashboard_widgets.types.dashboard_widget_filter import DashboardWidgetFilter
 from .dashboard_definition import DashboardDefinition
 
@@ -13,6 +15,12 @@ class UpdateDashboardRequest(UniversalBaseModel):
     description: typing.Optional[str] = None
     definition: typing.Optional[DashboardDefinition] = None
     filters: typing.Optional[typing.List[DashboardWidgetFilter]] = None
+    default_date_range: typing_extensions.Annotated[
+        typing.Optional[str], FieldMetadata(alias="defaultDateRange")
+    ] = pydantic.Field(default=None)
+    """
+    The time range the dashboard opens on when its URL has no `dateRange`: a rolling preset (`5m`, `30m`, `1h`, `3h`, `1d`, `7d`, `30d`, `90d`, `1y`) or a fixed `<fromMs>-<toMs>` in Unix milliseconds. Omit to keep the saved range; `null` removes it.
+    """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(
         extra="allow", frozen=True
