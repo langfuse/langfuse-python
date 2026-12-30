@@ -1179,7 +1179,10 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
         self._track_run(run_id=run_id, parent_run_id=parent_run_id, metadata=metadata)
 
         try:
-            tools = kwargs.get("invocation_params", {}).get("tools", None)
+            if kwargs.get("invocation_params") is None:
+                kwargs["invocation_params"] = {}
+
+            tools = kwargs["invocation_params"].get("tools")
             if tools and isinstance(tools, list):
                 prompts.extend(
                     [

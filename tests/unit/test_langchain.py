@@ -4,6 +4,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
+from langchain_core.callbacks import CallbackManager
 from langchain_core.messages import (
     AIMessage,
     FunctionMessage,
@@ -170,6 +171,40 @@ def test_llm_callback_exports_generation_span(langfuse_memory_client, get_span):
         span.attributes[LangfuseOtelSpanAttributes.OBSERVATION_MODEL]
         == "gpt-4o-mini-instruct"
     )
+
+
+@pytest.mark.parametrize("chat", [False, True])
+@pytest.mark.parametrize("kwargs", [{}, {"invocation_params": None}])
+def test_generation_without_invocation_params(
+    langfuse_memory_client, get_span, json_attr, chat, kwargs
+):
+    manager = CallbackManager(
+        [CallbackHandler()], metadata={"ls_model_name": "test-model"}
+    )
+    serialized = {"name": "custom-model"}
+    if chat:
+        (run,) = manager.on_chat_model_start(
+            serialized, [[HumanMessage(content="hello")]], **kwargs
+        )
+        generation = ChatGeneration(message=AIMessage(content="bonjour"))
+    else:
+        (run,) = manager.on_llm_start(serialized, ["hello"], **kwargs)
+        generation = Generation(text="bonjour")
+
+    run.on_llm_end(LLMResult(generations=[[generation]]))
+    langfuse_memory_client.flush()
+    span = get_span("custom-model")
+    assert span.attributes[LangfuseOtelSpanAttributes.OBSERVATION_TYPE] == "generation"
+    assert span.attributes[LangfuseOtelSpanAttributes.OBSERVATION_MODEL] == "test-model"
+    if chat:
+        assert json_attr(span, LangfuseOtelSpanAttributes.OBSERVATION_OUTPUT) == {
+            "role": "assistant",
+            "content": "bonjour",
+        }
+    else:
+        assert (
+            span.attributes[LangfuseOtelSpanAttributes.OBSERVATION_OUTPUT] == "bonjour"
+        )
 
 
 def test_lcel_chain_exports_intermediate_chain_spans(
