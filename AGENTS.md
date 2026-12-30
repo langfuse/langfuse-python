@@ -107,6 +107,7 @@ Minimum verification matrix:
 
 - `QUARANTINED_NODEIDS` in `tests/conftest.py` lists tests that fail intermittently for reasons outside the SDK. They still run but are marked non-strict `xfail`, so CI reports XFAIL/XPASS instead of failing.
 - Quarantine only with evidence of flakiness, such as the same commit both passing and failing in CI. Do not quarantine deterministic failures.
+- Check a hang's stack trace before blaming the provider. A `flush()` that never returns is an SDK bug.
 - Remove the entry once the cause is fixed.
 - Do not split or shard `tests/live_provider` into separate smoke and extended jobs unless the team explicitly changes that policy.
 - Keep assertions focused on stable provider-facing behavior rather than brittle observation counts.
@@ -130,6 +131,7 @@ If you change the e2e split:
 If you change CI bootstrap:
 
 - preserve the `LANGFUSE_INIT_*` startup path for the Langfuse server unless there is a strong reason to change it
+- keep the worker starting only after the web container is healthy: web runs the migrations, and the worker seeds model prices once at startup without retrying
 - preserve `cancel-in-progress: true`
 
 ## Repo Rules

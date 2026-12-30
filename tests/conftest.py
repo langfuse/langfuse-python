@@ -24,17 +24,7 @@ SERIAL_E2E_NODEIDS = {
 
 # Tests that fail intermittently for reasons outside the SDK. They still run and
 # report XFAIL/XPASS, but cannot fail CI. Remove an entry once its cause is fixed.
-QUARANTINED_NODEIDS = {
-    "tests/live_provider/test_openai.py::test_audio_input_and_output": (
-        "flaky: OpenAI audio responses fail intermittently"
-    ),
-    "tests/live_provider/test_openai.py::test_base_64_image_input": (
-        "flaky: OpenAI image input fails intermittently"
-    ),
-    "tests/live_provider/test_langchain.py::test_multimodal": (
-        "flaky: OpenAI multimodal call intermittently hangs until timeout"
-    ),
-}
+QUARANTINED_NODEIDS: dict[str, str] = {}
 # Signal-based so a hang raises inside the test and counts as XFAIL; the
 # suite's thread-based timeout kills the xdist worker instead.
 QUARANTINE_TIMEOUT_SECONDS = 60

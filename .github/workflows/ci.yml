@@ -186,6 +186,22 @@ jobs:
           LANGFUSE_SERVER_SHA="$(git ls-remote https://github.com/langfuse/langfuse.git HEAD | cut -f1)"
           curl -fsSL "https://raw.githubusercontent.com/langfuse/langfuse/${LANGFUSE_SERVER_SHA}/docker-compose.yml" \
             -o ./langfuse-server/docker-compose.yml
+          # The web container migrates the database. The worker seeds model prices once at
+          # startup and never retries, so if it starts before the migrations are done, no
+          # observation gets a cost. Docker compose merges this file automatically.
+          cat > ./langfuse-server/docker-compose.override.yml <<'EOF'
+          services:
+            langfuse-web:
+              healthcheck:
+                test: ["CMD-SHELL", "wget -qO /dev/null http://$$HOSTNAME:3000/api/public/health"]
+                interval: 2s
+                timeout: 5s
+                retries: 60
+            langfuse-worker:
+              depends_on:
+                langfuse-web:
+                  condition: service_healthy
+          EOF
           echo "${LANGFUSE_SERVER_SHA}"
 
       - name: Run langfuse server
@@ -213,15 +229,13 @@ jobs:
           retry_count=0
           max_retries=20
           until curl --output /dev/null --silent --head --fail http://localhost:3000/api/public/health && \
+            curl --output /dev/null --silent --fail http://localhost:3030/api/health && \
             uv run --frozen python -c "from langfuse import Langfuse; client = Langfuse(); project_id = client._get_project_id(); assert project_id == '7a88fb47-b4e2-43b8-a06c-a5ce950dc53a', project_id; print(project_id)"
           do
             retry_count=`expr $retry_count + 1`
             echo "Attempt $retry_count of $max_retries..."
             if [ $retry_count -ge $max_retries ]; then
-              echo "Langfuse server did not respond in time. Printing logs..."
-              (cd ./langfuse-server && docker compose ps)
-              (cd ./langfuse-server && docker compose logs langfuse-web langfuse-worker)
-              echo "Failing the step..."
+              echo "Langfuse server did not respond in time."
               exit 1
             fi
             sleep 5
@@ -286,6 +300,13 @@ jobs:
             -s -v --log-cli-level=INFO \
             --timeout=180 --timeout-method=thread --durations=20 \
             tests/live_provider -m "live_provider"
+
+      - name: Print langfuse server logs
+        if: ${{ failure() && env.SKIP_LIVE_PROVIDER != 'true' }}
+        working-directory: ./langfuse-server
+        run: |
+          docker compose ps --all
+          docker compose logs langfuse-web langfuse-worker
 
   all-tests-passed:
     # This allows us to have a branch protection rule for tests and deploys with matrix

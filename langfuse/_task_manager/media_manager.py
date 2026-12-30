@@ -1,4 +1,5 @@
 import os
+import threading
 import time
 from queue import Empty, Full, Queue
 from typing import Any, Callable, Optional, TypeVar, cast
@@ -48,6 +49,8 @@ class MediaManager:
         self._enabled = os.environ.get(
             LANGFUSE_MEDIA_UPLOAD_ENABLED, "True"
         ).lower() not in ("false", "0")
+        self._closed = False
+        self._closed_lock = threading.Lock()
 
     def reinitialize(
         self,
@@ -59,6 +62,18 @@ class MediaManager:
         self._api_client = api_client
         self._httpx_client = httpx_client
         self._queue = media_upload_queue
+        # The lock may have been held by a thread that does not exist after fork.
+        self._closed_lock = threading.Lock()
+
+    def close(self) -> None:
+        """Drop media from now on, so that nothing is queued once consumers stop."""
+        with self._closed_lock:
+            self._closed = True
+
+    def reopen(self) -> None:
+        """Accept media again. Call once consumers are running."""
+        with self._closed_lock:
+            self._closed = False
 
     def process_next_media_upload(self) -> None:
         try:
@@ -346,10 +361,20 @@ class MediaManager:
                 field=field,
             )
 
-            self._queue.put(
-                item=upload_media_job,
-                block=False,
-            )
+            with self._closed_lock:
+                if self._closed:
+                    logger.warning(
+                        "Media dropped: Langfuse client has been shut down. media_id=%s",
+                        media._media_id,
+                    )
+
+                    return
+
+                self._queue.put(
+                    item=upload_media_job,
+                    block=False,
+                )
+
             logger.debug(
                 "Queue: Enqueued media ID %s for upload processing | trace_id=%s | "
                 "field=%s",
