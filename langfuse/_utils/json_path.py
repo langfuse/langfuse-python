@@ -10,7 +10,7 @@ grammar rather than depend on a full JSONPath engine. ``findMediaReferences`` is
 format of record; anything outside the grammar raises.
 """
 
-from typing import Any, List, Union
+from typing import Any, List, Optional, Union
 
 
 def parse_path(json_path: str) -> List[Union[str, int]]:
@@ -49,14 +49,19 @@ def parse_path(json_path: str) -> List[Union[str, int]]:
     return segments
 
 
-def set_value_at_path(value: Any, json_path: str, replacement: Any) -> Any:
+def set_value_at_path(
+    value: Any, json_path: str, replacement: Any, *, expected: Optional[str] = None
+) -> Any:
     """Replace the node at ``json_path`` within ``value`` with ``replacement``.
 
     Mutates ``value`` in place and returns it; for the root path ``$`` it returns
-    ``replacement`` directly. Raises if the path can't be parsed or navigated.
+    ``replacement`` directly. Raises if the path can't be parsed or navigated
+    or its value does not equal the supplied expected reference string.
     """
     segments = parse_path(json_path)
     if not segments:  # "$": the whole value is the reference
+        if expected is not None and value != expected:
+            raise ValueError("JSONPath does not match the expected reference")
         return replacement
 
     target = value
@@ -69,6 +74,9 @@ def set_value_at_path(value: Any, json_path: str, replacement: Any) -> Any:
     # tell it from a list index, so raise rather than add a bogus int key.
     if isinstance(leaf, int) and isinstance(target, dict):
         raise KeyError(json_path)
+    current = target[leaf]
+    if expected is not None and current != expected:
+        raise ValueError("JSONPath does not match the expected reference")
     target[leaf] = replacement
 
     return value
