@@ -91,6 +91,59 @@ def test_hydrate_dataset_item_media_references_supports_json_path_cases(
     assert assert_resolved(hydrated)
 
 
+@pytest.mark.parametrize(
+    ("input_data", "path"),
+    [
+        ({"keep": "value"}, "$['missing']"),
+        (
+            {
+                "a']['b": "@@@langfuseMedia:type=image/png|id=media-id|source=bytes@@@",
+                "a": {"b": "keep"},
+            },
+            "$['a']['b']",
+        ),
+        ("ordinary text", "$"),
+    ],
+)
+def test_get_dataset_does_not_hydrate_mismatched_media_paths(input_data, path):
+    from copy import deepcopy
+
+    now = datetime.now(timezone.utc)
+    item = DatasetItem(
+        id="item-id",
+        status=DatasetStatus.ACTIVE,
+        input=deepcopy(input_data),
+        metadata=None,
+        expected_output=None,
+        dataset_id="dataset-id",
+        dataset_name="dataset-name",
+        created_at=now,
+        updated_at=now,
+        media_references=[
+            DatasetItemMediaReference(
+                field=DatasetItemMediaReferenceField.INPUT,
+                reference_string="@@@langfuseMedia:type=image/png|id=media-id|source=bytes@@@",
+                json_path=path,
+                media=DatasetItemMediaReferenceMedia(
+                    media_id="media-id",
+                    content_type="image/png",
+                    content_length=7,
+                    url="https://example.com/image.png",
+                    url_expiry="2026-06-15T12:00:00.000Z",
+                ),
+            )
+        ],
+    )
+    client = object.__new__(Langfuse)
+    client._resources = SimpleNamespace()
+    client.api = Mock()
+    client.api.datasets.get.return_value = Mock()
+    client.api.dataset_items.list.return_value = SimpleNamespace(
+        data=[item], meta=SimpleNamespace(total_pages=1)
+    )
+    assert client.get_dataset("dataset-name").items[0].input == input_data
+
+
 def test_create_dataset_item_processes_media_before_api_call():
     media = LangfuseMedia(content_bytes=b"payload", content_type="image/png")
     root_media = LangfuseMedia(content_bytes=b"root", content_type="image/png")

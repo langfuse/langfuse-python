@@ -3829,7 +3829,9 @@ class Langfuse:
         self, *, value: Any, path: str, replacement: LangfuseMediaReference
     ) -> Any:
         try:
-            return json_path.set_value_at_path(value, path, replacement)
+            return json_path.set_value_at_path(
+                value, path, replacement, expected=replacement.reference_string
+            )
         except Exception as e:
             langfuse_logger.warning(
                 "Failed to hydrate dataset media reference at JSONPath %s",
