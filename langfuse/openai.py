@@ -798,11 +798,12 @@ def _extract_streamed_openai_response(resource: Any, chunks: Any) -> Any:
 
         for choice in choices:
             choice = choice.__dict__
+            choice_finish_reason = choice.get("finish_reason", None)
+            if choice_finish_reason is not None:
+                finish_reason = choice_finish_reason
+
             if resource.type == "chat":
                 delta = choice.get("delta", None)
-                choice_finish_reason = choice.get("finish_reason", None)
-                if choice_finish_reason is not None:
-                    finish_reason = choice_finish_reason
 
                 if delta is not None:
                     delta = delta.__dict__

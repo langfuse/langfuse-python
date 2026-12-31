@@ -547,6 +547,45 @@ def test_response_api_output_serializes_openai_parsed_response_objects():
     }
 
 
+def test_streaming_text_completion_exports_finish_reason(
+    langfuse_memory_client, get_span, json_attr
+):
+    openai_client = lf_openai.OpenAI(api_key="test")
+    usage = SimpleNamespace(prompt_tokens=3, completion_tokens=2, total_tokens=5)
+
+    def fake_stream():
+        yield SimpleNamespace(
+            model="gpt-3.5-turbo-instruct",
+            choices=[SimpleNamespace(text="Once", finish_reason=None)],
+        )
+        yield SimpleNamespace(
+            model="gpt-3.5-turbo-instruct",
+            choices=[SimpleNamespace(text=" upon", finish_reason="length")],
+        )
+        yield SimpleNamespace(choices=[], usage=usage)
+
+    with patch.object(openai_client.completions, "_post", return_value=fake_stream()):
+        stream = openai_client.completions.create(
+            name="unit-openai-text-stream",
+            model="gpt-3.5-turbo-instruct",
+            prompt="Tell a story",
+            max_tokens=2,
+            stream=True,
+            stream_options={"include_usage": True},
+        )
+        assert len(list(stream)) == 3
+
+    langfuse_memory_client.flush()
+    span = get_span("unit-openai-text-stream")
+    assert span.attributes[LangfuseOtelSpanAttributes.OBSERVATION_OUTPUT] == "Once upon"
+    assert json_attr(span, LangfuseOtelSpanAttributes.OBSERVATION_USAGE_DETAILS) == {
+        "prompt_tokens": 3,
+        "completion_tokens": 2,
+        "total_tokens": 5,
+    }
+    assert span.attributes["langfuse.observation.metadata.finish_reason"] == '"length"'
+
+
 def test_streaming_chat_completion_exports_ttft(
     langfuse_memory_client, get_span, json_attr
 ):
