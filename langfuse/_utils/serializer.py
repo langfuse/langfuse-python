@@ -84,6 +84,12 @@ class EventSerializer(JSONEncoder):
         self.seen: set[int] = set()  # Track seen objects to detect circular references
         self._depth = 0
 
+    def _serialize_dict_key(self, key):
+        serialized = self.default(key)
+        if isinstance(serialized, (str, int, float, bool)) or serialized is None:
+            return serialized
+        return str(serialized)
+
     def default(self, obj: Any) -> Any:
         # Exact built-in scalars come back unchanged from _default_inner, so skip
         # its isinstance chain. Exact types only: a subclass may match another branch.
@@ -110,7 +116,10 @@ class EventSerializer(JSONEncoder):
                 if self._depth >= self._MAX_DEPTH:
                     return f"<{obj_type.__name__}>"
                 if obj_type is dict:
-                    return {self.default(k): self.default(v) for k, v in obj.items()}
+                    return {
+                        self._serialize_dict_key(k): self.default(v)
+                        for k, v in obj.items()
+                    }
                 return [self.default(item) for item in obj]
 
             if isinstance(obj, (SecretStr, SecretBytes)):
@@ -214,7 +223,10 @@ class EventSerializer(JSONEncoder):
                 return [self.default(item) for item in obj]
 
             if isinstance(obj, dict):
-                return {self.default(k): self.default(v) for k, v in obj.items()}
+                return {
+                    self._serialize_dict_key(k): self.default(v)
+                    for k, v in obj.items()
+                }
 
             if isinstance(obj, list):
                 return [self.default(item) for item in obj]
