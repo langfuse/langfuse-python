@@ -687,3 +687,11 @@ def test_observe_does_not_leak_langfuse_secret_in_captured_input(
         "args": ["<Langfuse>"],
         "kwargs": {"item": {"prompt": "hello", "langfuse": "<Langfuse>"}},
     }
+
+
+def test_serializer_tuple_and_unhashable_serialized_dict_keys():
+    data = {(1, 2): "value", ("a", "b"): [1, 2]}
+    encoded = json.dumps(data, cls=EventSerializer)
+    decoded = json.loads(encoded)
+    assert decoded["[1, 2]"] == "value"
+    assert decoded["['a', 'b']"] == [1, 2]
