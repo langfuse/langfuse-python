@@ -1256,6 +1256,16 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
                 **kwargs["invocation_params"]["params"],
             }
             del kwargs["invocation_params"]["params"]
+
+        # Callers can use the nested Responses API form of these params. Flatten it to
+        # the key names used by the OpenAI integration.
+        reasoning = kwargs["invocation_params"].get("reasoning")
+        if not isinstance(reasoning, dict):
+            reasoning = {}
+        text = kwargs["invocation_params"].get("text")
+        if not isinstance(text, dict):
+            text = {}
+
         return {
             key: value
             for key, value in {
@@ -1274,6 +1284,13 @@ class LangchainCallbackHandler(LangchainBaseCallbackHandler):
                 "min_new_tokens": kwargs["invocation_params"].get("min_new_tokens"),
                 "max_new_tokens": kwargs["invocation_params"].get("max_new_tokens"),
                 "stop_sequences": kwargs["invocation_params"].get("stop_sequences"),
+                "reasoning_effort": reasoning.get(
+                    "effort", kwargs["invocation_params"].get("reasoning_effort")
+                ),
+                "reasoning_summary": reasoning.get("summary"),
+                "verbosity": kwargs["invocation_params"].get(
+                    "verbosity", text.get("verbosity")
+                ),
             }.items()
             if value is not None
         }
