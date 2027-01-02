@@ -140,6 +140,60 @@ def test_chat_model_input_keeps_message_names(
     ]
 
 
+@pytest.mark.parametrize(
+    ("model_kwargs", "expected_model_parameters"),
+    [
+        (
+            {"reasoning_effort": "low", "verbosity": "high"},
+            {"reasoning_effort": "low", "verbosity": "high"},
+        ),
+        (
+            {
+                "reasoning": {"effort": "low", "summary": "auto"},
+                "model_kwargs": {"text": {"verbosity": "high"}},
+            },
+            {
+                "reasoning_effort": "low",
+                "reasoning_summary": "auto",
+                "verbosity": "high",
+            },
+        ),
+    ],
+    ids=["top_level", "responses_api"],
+)
+def test_chat_model_records_reasoning_model_parameters(
+    langfuse_memory_client,
+    get_span,
+    json_attr,
+    model_kwargs,
+    expected_model_parameters,
+):
+    response = ChatResult(
+        generations=[ChatGeneration(message=AIMessage(content="hi"), text="hi")]
+    )
+
+    with patch.object(ChatOpenAI, "_generate", return_value=response):
+        ChatOpenAI(model="gpt-5", api_key="test", **model_kwargs).invoke(
+            "hello", config={"callbacks": [CallbackHandler()]}
+        )
+
+    langfuse_memory_client.flush()
+    assert (
+        json_attr(
+            get_span("ChatOpenAI"),
+            LangfuseOtelSpanAttributes.OBSERVATION_MODEL_PARAMETERS,
+        )
+        == expected_model_parameters
+    )
+
+
+def test_parse_model_parameters_ignores_non_dict_reasoning():
+    # ChatOllama accepts a boolean `reasoning` flag per call.
+    assert CallbackHandler._parse_model_parameters(
+        {"invocation_params": {"temperature": 0, "reasoning": True}}
+    ) == {"temperature": 0}
+
+
 def test_llm_callback_exports_generation_span(langfuse_memory_client, get_span):
     response = LLMResult(
         generations=[[Generation(text="sockzilla")]],
