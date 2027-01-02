@@ -7,6 +7,8 @@ import sys
 import threading
 import time
 from datetime import datetime, timezone
+from decimal import Decimal
+from fractions import Fraction
 from queue import Queue
 from typing import Any, Callable, Dict, List, Sequence
 
@@ -757,6 +759,8 @@ def test_create_score_payload_matches_request_model_serialization(client_factory
             comment="fine",
         ),
         dict(name="int-value", value=1, trace_id="a" * 32),
+        dict(name="decimal-value", value=Decimal("0.75"), trace_id="a" * 32),
+        dict(name="fraction-value", value=Fraction(1, 4), trace_id="a" * 32),
         dict(name="boolean", value=True, trace_id="a" * 32, data_type="BOOLEAN"),
         dict(
             name="categorical",
@@ -807,6 +811,20 @@ def test_create_score_payload_matches_request_model_serialization(client_factory
     # Compare JSON text, because 1 == 1.0 == True as Python values.
     sent = [json.dumps(score) for body in recorder.bodies for score in body]
     assert sent == expected
+
+
+def test_create_score_numpy_scalars_match_request_model_serialization(client_factory):
+    np = pytest.importorskip("numpy")
+    recorder = Recorder(_responder(ACCEPTED))
+    client = client_factory(recorder)
+
+    for value in (np.bool_(True), np.int64(3), np.float32(0.75)):
+        client.create_score(name="metric", value=value, trace_id="a" * 32)
+    client.flush()
+
+    values = [score["value"] for body in recorder.bodies for score in body]
+    assert [type(value) for value in values] == [float, float, float]
+    assert values == [1.0, 3.0, 0.75]
 
 
 @pytest.fixture
