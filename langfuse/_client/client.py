@@ -2126,8 +2126,9 @@ class Langfuse:
             timestamp = timestamp.replace(tzinfo=timezone.utc)
 
         try:
-            # The model turned bools and ints into floats (True -> 1.0); keep that.
-            if isinstance(value, (bool, int)):
+            # Preserve the request model's numeric coercion, including NumPy
+            # scalars and Decimal, while leaving categorical/text scores as strings.
+            if not isinstance(value, str):
                 value = float(value)
 
             score = {
