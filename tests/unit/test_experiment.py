@@ -965,3 +965,73 @@ class TestExperimentEventLoop:
         await beat
 
         assert max(gaps) < 0.25
+
+
+@pytest.mark.parametrize("hosted", [False, True], ids=["local", "dataset"])
+def test_experiment_processes_explicit_null_input(
+    langfuse_memory_client, monkeypatch, hosted
+):
+    monkeypatch.setattr(langfuse_memory_client, "_get_project_id", lambda: "p")
+    monkeypatch.setattr(langfuse_memory_client, "create_score", MagicMock())
+    if hosted:
+        items = [
+            _dataset_item(item_id="i1", dataset_id="d", input="placeholder").model_copy(
+                update={"input": None}
+            ),
+            _dataset_item(item_id="i2", dataset_id="d", input="control"),
+        ]
+    else:
+        items = [{"input": None}, {}, {"input": "control"}]
+
+    task_inputs = []
+    evaluated_inputs = []
+    run_inputs = []
+
+    def task(*, item):
+        value = item["input"] if isinstance(item, dict) else item.input
+        task_inputs.append(value)
+        return "processed"
+
+    def evaluate(*, input, **kwargs):
+        evaluated_inputs.append(input)
+        return Evaluation(name="checked", value=1.0)
+
+    def evaluate_run(*, item_results, **kwargs):
+        run_inputs.extend(
+            r.item["input"] if isinstance(r.item, dict) else r.item.input
+            for r in item_results
+        )
+        return Evaluation(name="run", value=1.0)
+
+    result = langfuse_memory_client.run_experiment(
+        name="null-input",
+        data=items,
+        task=task,
+        evaluators=[evaluate],
+        run_evaluators=[evaluate_run],
+        max_concurrency=1,
+    )
+
+    assert task_inputs == [None, "control"]
+    assert evaluated_inputs == [None, "control"]
+    assert run_inputs == [None, "control"]
+    assert len(result.item_results) == 2
+
+
+def test_experiment_null_input_id_differs_from_string(
+    langfuse_memory_client, find_spans, monkeypatch
+):
+    monkeypatch.setattr(langfuse_memory_client, "_get_project_id", lambda: "p")
+    langfuse_memory_client.run_experiment(
+        name="null-input-ids",
+        data=[{"input": None}, {"input": "null"}],
+        task=lambda *, item: "processed",
+        max_concurrency=1,
+    )
+    langfuse_memory_client.flush()
+    ids = [
+        span.attributes[LangfuseOtelSpanAttributes.EXPERIMENT_ITEM_ID]
+        for span in find_spans("experiment-item-task")
+    ]
+    assert len(ids) == 2
+    assert len(set(ids)) == 2
