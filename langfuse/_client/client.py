@@ -3016,13 +3016,14 @@ class Langfuse:
     ) -> ExperimentItemResult:
         with self.start_as_current_observation(name="experiment-item-run") as span:
             try:
+                missing_input = object()
                 input_data = (
-                    item.get("input")
+                    item.get("input", missing_input)
                     if isinstance(item, dict)
-                    else getattr(item, "input", None)
+                    else getattr(item, "input", missing_input)
                 )
 
-                if input_data is None:
+                if input_data is missing_input:
                     raise ValueError("Experiment Item is missing input. Skipping item.")
 
                 expected_output = (
@@ -3068,9 +3069,14 @@ class Langfuse:
                     **experiment_run_metadata,
                 }
 
-                experiment_item_id = (
-                    dataset_item_id or get_sha256_hash_hex(_serialize(input_data))[:16]
-                )
+                if dataset_item_id:
+                    experiment_item_id = dataset_item_id
+                elif input_data is None:
+                    # Reserve a byte prefix that cannot occur in UTF-8 strings.
+                    experiment_item_id = sha256(b"\xffnull").hexdigest()[:16]
+                else:
+                    input_hash = get_sha256_hash_hex(_serialize(input_data))
+                    experiment_item_id = input_hash[:16]
                 experiment_span_attributes = {
                     k: v
                     for k, v in {
