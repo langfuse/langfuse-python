@@ -167,6 +167,17 @@ class TestClientInitialization:
 
         assert client._base_url == "http://test-host.com"
 
+    def test_empty_host_env_var_uses_default(self, cleanup_env_vars):
+        """Test that an empty LANGFUSE_HOST falls back to the default URL."""
+        os.environ["LANGFUSE_HOST"] = ""
+
+        client = Langfuse(
+            public_key="test_pk",
+            secret_key="test_sk",
+        )
+
+        assert client._base_url == "https://cloud.langfuse.com"
+
     def test_base_url_parameter(self, cleanup_env_vars):
         """Test that base_url parameter is used correctly."""
         client = Langfuse(
